@@ -1,0 +1,120 @@
+import AppKit
+import AVFoundation
+import Combine
+import XCTest
+@testable import Cadence
+
+@MainActor
+final class PlaybackTests: XCTestCase {
+    private func eventually(_ message: String, _ predicate: () -> Bool,
+                            file: StaticString = #filePath, line: UInt = #line) async {
+        for _ in 0..<160 {
+            if predicate() { return }
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        XCTFail(message, file: file, line: line)
+    }
+
+    func testDemoResourcesAndLocalAnalysis() throws {
+        let url = try XCTUnwrap(PlaybackController.demoResource("m4a"))
+        XCTAssertNotNil(PlaybackController.demoLyricsURL)
+        XCTAssertNotNil(PlaybackController.demoResource("png"))
+        let features = try XCTUnwrap(AudioAnalysis.analyze(url))
+        XCTAssertGreaterThan(features.frames.count, 600)
+        XCTAssertGreaterThan(features.onsets.count, 15)
+        XCTAssertTrue(features.frames.contains { $0.bass > 0.01 && $0.mid > 0.01 })
+        XCTAssertGreaterThan(features.energy(at: 3), 0)
+        XCTAssertGreaterThan(features.pulse(at: features.onsets[2]), 0.99)
+        XCTAssertEqual(features.energy(at: .nan), 0)
+        XCTAssertEqual(features.energy(at: -5), 0)
+        XCTAssertEqual(features.energy(at: 400), Double(features.frames.last!.rms), accuracy: 0.00001)
+    }
+
+    func testDemoPauseSeekResumeAndRepeat() async throws {
+        let playback = PlaybackController()
+        XCTAssertEqual(playback.source, .demo)
+        XCTAssertEqual(playback.track.title, "After Hours")
+        XCTAssertTrue(playback.isMuted)
+        XCTAssertTrue(playback.isPlaying)
+        playback.toggle()
+        await eventually("Demo should pause") { !playback.isPlaying }
+        var publishedSeek = false
+        let observation = playback.objectWillChange.sink {
+            if abs(playback.position()-22.5) < 0.04 { publishedSeek = true }
+        }
+        defer { observation.cancel() }
+        playback.seek(to: 22.5)
+        await eventually("Seek should reach the explicit timestamp") { abs(playback.position() - 22.5) < 0.04 }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(playback.position(), 22.5, accuracy: 0.04)
+        XCTAssertTrue(publishedSeek)
+        playback.setRepeating(false)
+        await eventually("Repeat should switch off") { !playback.isRepeating }
+        playback.toggle()
+        await eventually("Demo should resume") { playback.isPlaying && playback.position() > 22.55 }
+        playback.previousTrack()
+        await eventually("Single-track previous should rewind") { playback.position() < 1 }
+        playback.toggle()
+    }
+
+    func testLocalFailureThenRecoveryAndPerTrackSyncPreference() async throws {
+        let name = "cadence.playback.tests." + UUID().uuidString
+        let store = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { store.removePersistentDomain(forName: name) }
+        let playback = PlaybackController(defaults: store, startDemo: false)
+        playback.setVolume(0)
+        playback.openLocal(FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        await eventually("Invalid file should produce a diagnostic") { playback.diagnostic.contains("could not be found") }
+        XCTAssertFalse(playback.isPlaying)
+        let url = try XCTUnwrap(PlaybackController.demoResource("m4a"))
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+        try FileManager.default.copyItem(at: url, to: copy)
+        defer { try? FileManager.default.removeItem(at: copy) }
+        playback.openLocalFiles([url, copy])
+        await eventually("Local media should load metadata") { playback.track.url == url && playback.isPlaying }
+        XCTAssertEqual(playback.track.artist, "Cadence Studio")
+        XCTAssertEqual(playback.track.duration, 40, accuracy: 0.1)
+        XCTAssertFalse(playback.allowsEstimatedTiming)
+        playback.setAllowsEstimatedTiming(true)
+        playback.nextTrack()
+        await eventually("Next recording should load") { playback.track.url == copy }
+        XCTAssertFalse(playback.allowsEstimatedTiming)
+        playback.previousTrack()
+        await eventually("Previous recording should restore its preference") { playback.track.url == url && playback.allowsEstimatedTiming }
+        playback.toggle()
+    }
+
+    func testFinalFileCompletionRemainsAtEndAcrossPolls() async throws {
+        let playback = PlaybackController(startDemo: false)
+        playback.setVolume(0)
+        playback.openLocal(try XCTUnwrap(PlaybackController.demoResource("m4a")))
+        await eventually("Local recording should play") { playback.isPlaying }
+        playback.seek(to: playback.track.duration - 0.15)
+        await eventually("Final recording should reach its end") { !playback.isPlaying && playback.position() > 39.9 }
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertFalse(playback.isPlaying)
+        XCTAssertEqual(playback.position(), playback.track.duration, accuracy: 0.02)
+    }
+
+    func testClosedMusicProviderDoesNotLaunchPlayer() async throws {
+        let bundleID = "com.apple.Music"
+        guard NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty else {
+            throw XCTSkip("Music is already running. This test exercises the closed-player path.")
+        }
+        let playback = PlaybackController(startDemo: false)
+        playback.selectExternal(.appleMusic)
+        await eventually("A closed Music app should produce a diagnostic") { playback.diagnostic.contains("Music is closed") }
+        XCTAssertTrue(NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty)
+        XCTAssertFalse(playback.canControlTransport)
+    }
+
+    func testSpotifyPolicyStatusHasNoTimingOrTransport() async throws {
+        let playback = PlaybackController(startDemo: false)
+        playback.selectExternal(.spotify)
+        await eventually("Spotify policy should be reported") { playback.diagnostic.contains("restricts synchronization") }
+        XCTAssertNil(playback.track.url)
+        XCTAssertEqual(playback.track.duration, 0)
+        XCTAssertEqual(playback.position(), 0)
+        XCTAssertFalse(playback.canControlTransport)
+    }
+}
