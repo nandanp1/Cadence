@@ -32,4 +32,4 @@ In the conversation reference, words fill a dark incoming bubble beneath a route
 - Profile timings describe the measured Mac, workload and render target. They do not establish a universal 60 or 120 FPS guarantee.
 - Distribution uses an ad-hoc signature. Developer ID signing, notarization and installation on a separate Mac have not been performed.
 
-The final integrated suite completed 36 tests with zero failures. The visible preview delivered 59.91 frames/s for Fisheye Visual and 60.00 frames/s for Native Conversation in the recorded 60 Hz run. [Measured intervals](../QA/window-frames.md)
+The final integrated suite completed 37 tests with zero failures. The visible preview delivered 59.91 frames/s for Fisheye Visual and 60.00 frames/s for Native Conversation in the recorded 60 Hz run. [Measured intervals](../QA/window-frames.md)

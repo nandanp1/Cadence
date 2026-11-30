@@ -55,6 +55,8 @@ struct StudioOptions: Codable, Equatable, Sendable {
     var bloom = 0.28, glow = 0.36, perspective = 0.8, backgroundOpacity = 1.0, camera = 0.55, icons = 0.72, cards = 0.85
     var spacing = 0.0, edgeBrightness = 0.57, edgeThickness = 2.0, offsetX = 0.0, offsetY = 0.0, audioEnergy = 0.0
     var primaryHex = "#FFA6C4", activeHex = "#FFFAF4", highlightHex = "#E53452"
+    var albumPrimaryHex: String?
+    var albumAccentHex: String?
     var highRefresh = false
     var bubbleHex = "#276FE9"
     var edgePreset: EdgePreset = .crimson

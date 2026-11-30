@@ -76,7 +76,9 @@ struct StageView: View {
             Color.black
             CadenceSurface(scene: RenderScene(document: model.document, style: model.prefs.style), options: model.resolved(model.prefs.options), animated: model.playback.isPlaying, energy: { model.playback.analysis?.pulse(at:$0) ?? 0 }, position: { model.playhead() })
                 .accessibilityLabel("Live visualization of " + model.prefs.style.rawValue)
-            if model.document.lines.isEmpty && !model.prefs.options.lightingOnly {
+            if StageGPU.shared == nil {
+                Label("The Metal renderer could not initialize on this display.", systemImage:"display.trianglebadge.exclamationmark").foregroundStyle(Color.amber)
+            } else if model.document.lines.isEmpty && !model.prefs.options.lightingOnly {
                 VStack(spacing: 10) {
                     Image(systemName:"waveform").font(.title2).foregroundStyle(Color.amber)
                     Text(model.document.quality == .instrumental ? "Instrumental" : model.lyricStatus).font(.headline)
@@ -94,7 +96,7 @@ struct StageView: View {
                 }
                 Spacer()
                 HStack {
-                    Button { model.sheet = .score } label: { HStack(spacing:5) { Image(systemName:"scope"); Text(model.document.quality.label.uppercased()) } }.buttonStyle(.plain).help("Read lyric score").font(.system(size:8,weight:.medium,design:.monospaced)).tracking(0.65).foregroundStyle(.white.opacity(0.65)).padding(5).background(.black.opacity(0.6),in:Capsule())
+                    Button { model.sheet = .score } label: { HStack(spacing:5) { Image(systemName:"scope"); Text(model.document.lines.isEmpty && model.document.quality != .instrumental ? "NO LYRIC SCORE" : model.document.quality.label.uppercased()) } }.buttonStyle(.plain).disabled(model.document.lines.isEmpty).help("Read lyric score").font(.system(size:8,weight:.medium,design:.monospaced)).tracking(0.65).foregroundStyle(.white.opacity(0.65)).padding(5).background(.black.opacity(0.6),in:Capsule())
                     Spacer()
                     Button { model.inspector.toggle() } label: { Label("Customize",systemImage:"slider.horizontal.3") }.buttonStyle(CapsuleAction()).popover(isPresented:$model.inspector, arrowEdge:.trailing) { Inspector(model:model) }
                 }

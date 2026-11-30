@@ -54,6 +54,21 @@ import XCTest
         XCTAssertTrue(panel.isVisible)
     }
 
+    func testAlbumEdgePaletteDoesNotRecolorLyricInk() throws {
+        let key = "cadence.tests." + UUID().uuidString
+        let suite = try XCTUnwrap(UserDefaults(suiteName:key))
+        defer { suite.removePersistentDomain(forName:key) }
+        let model = StudioModel(defaults:suite)
+        model.palette = ("#A1B2C3","#314253")
+        var options = StudioOptions()
+        options.edgePreset = .albumAdaptive
+        let output = model.resolved(options)
+        XCTAssertEqual(output.albumAccentHex,"#314253")
+        XCTAssertEqual(output.highlightHex,options.highlightHex)
+        options.adaptivePalette = true
+        XCTAssertEqual(model.resolved(options).highlightHex,"#314253")
+    }
+
     func testSemanticRoutingAndDeterministicLensPose() throws {
         XCTAssertEqual(LyricMotif.classify("Meet me on the highway"),.route)
         XCTAssertEqual(LyricMotif.classify("Can you call me?"),.phone)

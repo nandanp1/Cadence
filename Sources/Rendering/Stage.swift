@@ -96,7 +96,7 @@ final class StageGPU {
         case .aurora: color = (pigment("#48E0BC"), pigment("#9C6CFF"))
         case .sunset: color = (pigment("#FF9B48"), pigment("#E93690"))
         case .monochrome: color = (pigment("#DDDDDD"), pigment("#AAAAAA"))
-        case .albumAdaptive: color = (accent, pigment(options.primaryHex))
+        case .albumAdaptive: color = (options.albumAccentHex.map { pigment($0) } ?? accent, pigment(options.albumPrimaryHex ?? options.primaryHex))
         }
         let pulse = max(options.audioEnergy, sample.wordIndex == nil ? 0 : exp(-sample.wordProgress * 6))
         var frame = StageUniform(canvas: Ink(Float(w), Float(h), Float(unit(pulse)), Float(time)),

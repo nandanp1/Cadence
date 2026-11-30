@@ -81,7 +81,8 @@ final class StudioModel: ObservableObject {
             opt.primaryHex = palette.0
             opt.highlightHex = palette.1
         }
-        if opt.edgePreset == .albumAdaptive, let palette { opt.highlightHex = palette.1 }
+        opt.albumPrimaryHex = palette?.0
+        opt.albumAccentHex = palette?.1
         return opt
     }
     func trackUpdated() {
