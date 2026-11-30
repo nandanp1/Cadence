@@ -16,6 +16,16 @@ struct PlaybackTrack: Equatable, Sendable {
     var album: String
     var duration: Double
     var url: URL?
+    var artworkURL: URL? = nil
+
+    var spotifyWebURL: URL? {
+        let parts = id.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts[0] == "spotify", ["track", "episode"].contains(parts[1]),
+              parts[2].count == 22, parts[2].utf8.allSatisfy({
+                  (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0)
+              }) else { return nil }
+        return URL(string: "https://open.spotify.com/")?.appendingPathComponent(String(parts[1])).appendingPathComponent(String(parts[2]))
+    }
 
     static let demo = Self(id: "cadence.after-hours.1", title: "After Hours", artist: "Cadence Studio",
                            album: "Night Transmissions", duration: 40, url: nil)

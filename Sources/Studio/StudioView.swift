@@ -30,6 +30,9 @@ struct StudioView: View {
                 HStack(spacing: 6) { Circle().fill(model.playback.isPlaying ? Color(red:0.55, green:0.81, blue:0.60) : Color.gray).frame(width: 6,height: 6); Text(model.playback.source.rawValue); Image(systemName:"chevron.down").font(.system(size:8, weight:.bold)) }
             }.buttonStyle(CapsuleAction())
             Button { model.present(immersive: false) } label: { Label("Apply to display", systemImage:"display") }.buttonStyle(CapsuleAction(primary:true))
+                .disabled(!model.canPresentVisualization)
+                .opacity(model.canPresentVisualization ? 1 : 0.48)
+                .help(model.canPresentVisualization ? "Apply this style to the selected display" : "Choose local audio or the demo to present animated lyrics")
         }.padding(.horizontal, 24).frame(height: 59)
     }
     var workspace: some View {
@@ -57,6 +60,7 @@ struct StudioView: View {
                     Divider().opacity(0.55)
                     HStack {
                         Text("Style library").font(.system(size: 16, weight:.semibold))
+                        GalleryScoreLabel(model:model)
                         Spacer()
                         Button { model.section = .library } label: { HStack(spacing:5) { Text("View all"); Image(systemName:"arrow.up.right") } }.font(.system(size:11, weight:.medium)).foregroundStyle(.secondary).buttonStyle(.plain)
                     }
@@ -72,6 +76,14 @@ struct StudioView: View {
 struct StageView: View {
     @ObservedObject var model: StudioModel
     var body: some View {
+        if model.playback.source == .spotify && !model.canPresentVisualization {
+            SpotifyStage(model: model)
+        } else {
+            liveStage
+        }
+    }
+
+    private var liveStage: some View {
         ZStack {
             Color.black
             CadenceSurface(scene: RenderScene(document: model.document, style: model.prefs.style), options: model.resolved(model.prefs.options), animated: model.playback.isPlaying, energy: { model.playback.analysis?.pulse(at:$0) ?? 0 }, position: { model.playhead() })
@@ -105,12 +117,109 @@ struct StageView: View {
     }
 }
 
+private struct SpotifyStage: View {
+    @ObservedObject var model: StudioModel
+    private var track: PlaybackTrack { model.playback.track }
+    private var hasTrack: Bool { track.id != PlaybackTrack.empty(.spotify).id }
+    private static let appIcon: NSImage? = {
+        let workspace = NSWorkspace.shared
+        return workspace.urlForApplication(withBundleIdentifier: "com.spotify.client").map { workspace.icon(forFile: $0.path) }
+    }()
+
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [Color(red:0.075, green:0.084, blue:0.078), .black], startPoint:.topLeading, endPoint:.bottomTrailing)
+            HStack(spacing: 24) {
+                if hasTrack, let image = model.playback.artwork {
+                    SpotifyCoverArt(image: image, destination: track.spotifyWebURL, size: 128)
+                }
+                details
+            }.padding(.horizontal, 24)
+        }
+    }
+
+    private var sourceLabel: String {
+        guard hasTrack else { return "Spotify Desktop" }
+        return model.playback.isPlaying ? "Playing on Spotify" : "Paused on Spotify"
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 7) {
+                if let icon = Self.appIcon {
+                    Image(nsImage: icon).resizable().frame(width: 19, height: 19).accessibilityHidden(true)
+                }
+                SectionLabel(sourceLabel)
+            }
+            if hasTrack {
+                VStack(alignment: .leading, spacing: 3) {
+                    if let destination = track.spotifyWebURL {
+                        Link(destination: destination) { trackTitle }.buttonStyle(.plain).help("Open this track on Spotify")
+                    } else {
+                        trackTitle
+                    }
+                    Text([track.artist, track.album].filter { !$0.isEmpty }.joined(separator:"  ·  "))
+                        .font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Text("Spotify streams support Now Playing here. Select Lyrics in Spotify’s playback bar to follow along, or open a local recording for Cadence’s animated styles.")
+                    .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
+                if !model.playback.canControlTransport && !model.playback.diagnostic.isEmpty {
+                    Text(model.playback.diagnostic).font(.caption).foregroundStyle(.secondary)
+                }
+            } else {
+                Text("Connect to Spotify").font(.system(size: 26, weight:.semibold)).tracking(-0.8)
+                Text(model.playback.diagnostic.isEmpty ? "Checking the desktop player…" : model.playback.diagnostic)
+                    .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
+            }
+            HStack(spacing: 8) {
+                if !hasTrack || !model.playback.canControlTransport {
+                    Button { model.choose(.spotify) } label: { Label(hasTrack ? "Connect controls" : "Reconnect", systemImage:"arrow.clockwise") }
+                        .buttonStyle(CapsuleAction())
+                }
+                Button { model.choose(.local) } label: { Label("Open local audio…", systemImage:"folder") }
+                    .buttonStyle(CapsuleAction(primary:hasTrack))
+                Button("Try the demo") { model.choose(.demo) }.buttonStyle(CapsuleAction())
+            }
+        }
+        .font(.system(size:12)).frame(maxWidth:480, alignment:.leading)
+    }
+
+    private var trackTitle: some View {
+        Text(track.title).font(.system(size:30, weight:.semibold)).tracking(-1.0).lineLimit(2)
+            .multilineTextAlignment(.leading).foregroundStyle(.white)
+    }
+}
+
+private struct SpotifyCoverArt: View {
+    let image: NSImage
+    let destination: URL?
+    let size: CGFloat
+
+    var body: some View {
+        if let destination {
+            Link(destination: destination) { cover }
+                .buttonStyle(.plain)
+                .accessibilityLabel("View this track on Spotify")
+        } else {
+            cover
+        }
+    }
+
+    private var cover: some View {
+        Image(nsImage:image).resizable().scaledToFit().frame(width:size, height:size)
+    }
+}
+
 struct Transport: View {
     @ObservedObject var model: StudioModel
     @State private var drag: Double?
     var body: some View {
         HStack(spacing:12) {
-            CoverArt(image:model.playback.artwork).frame(width:34,height:34)
+            if model.playback.source == .spotify, let image = model.playback.artwork {
+                SpotifyCoverArt(image:image, destination:model.playback.track.spotifyWebURL, size:34)
+            } else {
+                CoverArt(image:model.playback.artwork).frame(width:34,height:34)
+            }
             VStack(alignment:.leading,spacing:3) {
                 Text(model.playback.track.title.isEmpty ? "No track" : model.playback.track.title).font(.system(size:12,weight:.semibold))
                 Text(model.playback.track.artist).font(.system(size:10)).foregroundStyle(.secondary)
@@ -130,8 +239,8 @@ struct Transport: View {
                     Text(clockText(d))
                 }.font(.system(size:9,design:.monospaced)).foregroundStyle(.secondary)
             }
-            ToolButton(icon:model.playback.isMuted ? "speaker.slash" : "speaker.wave.2",label:"Toggle audio",on:!model.playback.isMuted) { model.playback.setMuted(!model.playback.isMuted) }.disabled(model.playback.source != .local && model.playback.source != .demo)
-            ToolButton(icon:"repeat",label:"Repeat track",on:model.playback.isRepeating) { model.playback.setRepeating(!model.playback.isRepeating) }.disabled(model.playback.source != .local && model.playback.source != .demo)
+            ToolButton(icon:model.playback.isMuted ? "speaker.slash" : "speaker.wave.2",label:"Toggle audio",on:!model.playback.isMuted) { model.playback.setMuted(!model.playback.isMuted) }.disabled(!model.playback.supportsVolume)
+            ToolButton(icon:"repeat",label:"Repeat track",on:model.playback.isRepeating) { model.playback.setRepeating(!model.playback.isRepeating) }.disabled(!model.playback.canRepeat)
         }.padding(.horizontal,15).frame(height:54)
     }
 }

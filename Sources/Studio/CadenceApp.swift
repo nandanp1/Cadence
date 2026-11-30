@@ -21,13 +21,13 @@ struct CadenceApp: App {
         .commands {
             CommandGroup(after:.newItem) {
                 Button("Open audio…") { model.choose(.local) }.keyboardShortcut("o")
-                Button("Import lyrics…") { model.importLyrics() }.keyboardShortcut("i",modifiers:[.command,.shift])
+                Button("Import lyrics…") { model.importLyrics() }.keyboardShortcut("i",modifiers:[.command,.shift]).disabled(!model.canPresentVisualization)
             }
             CommandMenu("Playback") {
                 Button(model.playback.isPlaying ? "Pause" : "Play") { model.playback.toggle() }.keyboardShortcut(" ",modifiers:[])
                 Button("Next style") { model.step(1) }.keyboardShortcut("]",modifiers:.command)
                 Button("Previous style") { model.step(-1) }.keyboardShortcut("[",modifiers:.command)
-                Button("Apply to display") { model.present(immersive:false) }.keyboardShortcut(.return,modifiers:.command)
+                Button("Apply to display") { model.present(immersive:false) }.keyboardShortcut(.return,modifiers:.command).disabled(!model.canPresentVisualization)
                 Button("Stop all presentations") { for id in Array(model.presented) { model.removePresentation(id) } }.keyboardShortcut(".",modifiers:[.command,.shift])
             }
         }
@@ -71,7 +71,7 @@ struct CadenceMenu: View {
         Button(model.presented.contains(model.prefs.monitor) ? "Hide visualization" : "Show visualization") {
             if model.presented.contains(model.prefs.monitor) { model.removePresentation(model.prefs.monitor) }
             else { model.present(immersive:false) }
-        }
+        }.disabled(!model.canPresentVisualization)
         Menu("Favorite styles") {
             if model.prefs.favorites.isEmpty { Text("Add a favorite in the studio") }
             ForEach(MotionStyle.allCases.filter { model.prefs.favorites.contains($0) }) { style in

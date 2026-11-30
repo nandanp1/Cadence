@@ -18,6 +18,15 @@ final class StudioModel: ObservableObject {
     @Published var presented: Set<String> = []
     @Published var palette: (String,String)?
     private let defaults: UserDefaults
+    var canPresentVisualization: Bool { playback.source != .spotify }
+    lazy var galleryDemoDocument: LyricDocument = {
+        guard let file = PlaybackController.demoLyricsURL,
+              let text = try? String(contentsOf:file, encoding:.utf8),
+              let score = try? LyricsParser.parse(text, format:"ttml", duration:PlaybackTrack.demo.duration, estimate:false) else {
+            return LyricDocument(lines:[],quality:.plain)
+        }
+        return score
+    }()
     let playback: PlaybackController
     let lyrics: LyricsService
     var panels: [String:PresentationPanel] = [:]
@@ -36,10 +45,11 @@ final class StudioModel: ObservableObject {
         #endif
         return .standard
     }
-    init(defaults: UserDefaults = StudioModel.sessionDefaults) {
+    init(defaults: UserDefaults = StudioModel.sessionDefaults, playbackController: PlaybackController? = nil) {
         self.defaults = defaults
         lyrics = defaults === UserDefaults.standard ? LyricsService() : LyricsService(storeURL: FileManager.default.temporaryDirectory.appending(path:"cadence-qa-" + UUID().uuidString + ".sqlite"))
-        playback = PlaybackController(defaults: defaults)
+        let spotifyRequested = ProcessInfo.processInfo.arguments.contains("--connect-spotify")
+        playback = playbackController ?? PlaybackController(defaults: defaults, startDemo: !spotifyRequested)
         prefs = StudioPreferences.load(defaults)
         if !screens.contains(where: { $0.cadenceID == prefs.monitor }) { prefs.monitor = screens.first?.cadenceID ?? "" }
         playback.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &subscriptions)
@@ -49,10 +59,11 @@ final class StudioModel: ObservableObject {
         playback.$isPlaying.sink { [weak self] playing in
             Task { @MainActor in self?.refreshVisibility(playing: playing) }
         }.store(in: &subscriptions)
-        playback.$artwork.sink { [weak self] image in self?.palette = Self.colors(from: image) }.store(in: &subscriptions)
+        playback.$artwork.sink { [weak self] image in self?.palette = self?.playback.source == .spotify ? nil : Self.colors(from: image) }.store(in: &subscriptions)
         NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification).sink { [weak self] _ in
             Task { @MainActor in self?.reconcileDisplays() }
         }.store(in: &subscriptions)
+        if spotifyRequested { playback.selectExternal(.spotify) }
         trackUpdated()
     }
 
@@ -98,6 +109,11 @@ final class StudioModel: ObservableObject {
         lyricError = ""
         let t = playback.track, source = playback.source
         let estimate = playback.allowsEstimatedTiming
+        if source == .spotify {
+            lyricStatus = "Synchronized visuals unavailable for Spotify playback"
+            for id in Array(presented) { removePresentation(id) }
+            return
+        }
         guard source == .demo || ((source == .local || source == .appleMusic) && t.url != nil && t.duration > 0) else {
             lyricStatus = "Waiting for an eligible track"
             return
@@ -171,7 +187,22 @@ final class StudioModel: ObservableObject {
             panel.title = "Open local audio"
             panel.allowedContentTypes = [.audio, .mpeg4Movie, .quickTimeMovie]
             panel.allowsMultipleSelection = true
-            if panel.runModal() == .OK { playback.openLocalFiles(panel.urls) }
+            let handoffID = playback.source == .spotify && playback.isPlaying && playback.canControlTransport ? playback.track.id : nil
+            if handoffID != nil {
+                panel.message = "Cadence will pause Spotify and play the recording you choose from the beginning."
+                panel.prompt = "Pause Spotify & Play"
+            } else if playback.source == .spotify {
+                panel.message = "Cadence will play the selected recording independently. If music is audible in Spotify, pause it there first."
+            }
+            if panel.runModal() == .OK {
+                let files = panel.urls
+                if let handoffID {
+                    Task {
+                        do { try await playback.handoffToLocal(files, from:handoffID) }
+                        catch { message(error.localizedDescription) }
+                    }
+                } else { playback.openLocalFiles(files) }
+            }
         case .spotify, .appleMusic: playback.selectExternal(source)
         }
     }

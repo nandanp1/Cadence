@@ -4,7 +4,7 @@ Cadence turns a timed lyric score into a native Mac motion graphic. Its Fisheye 
 
 ![Cadence running its original After Hours score](QA/studio.png)
 
-[Watch the studio recording with audio](QA/studio-demo.mp4) · [See the conversation renderer](QA/conversation.png) · [Download the Apple Silicon build](https://github.com/nandanp1/Cadence/releases/tag/v1.0.0)
+[Watch the studio recording with audio](QA/studio-demo.mp4) · [See the conversation renderer](QA/conversation.png) · [Download the Apple Silicon build](https://github.com/nandanp1/Cadence/releases/latest)
 
 ## Run Cadence
 
@@ -25,7 +25,9 @@ The studio opens on **After Hours**, an original 40-second recording with 55 aut
 | Bundled demo | Offline score, original recording and artwork, seek, repeat, mute and volume |
 | Local audio | AVFoundation decoding, ordered queue, artwork, local FFT and transient analysis, imported scores and optional lookup |
 | Music for macOS | Explicit connection to an already-running Music process, using its published scripting interface for eligible local, unprotected files. Mac Automation permission is required. |
-| Spotify Desktop | Installation/running diagnostics. Spotify restricts synchronization of recordings with visual media. |
+| Spotify Desktop | Live Now Playing with track, artist, album, artwork when available, position, pause, seek, skip and supported repeat controls. Select Spotify Desktop in Playback and allow macOS Automation access. |
+
+For lyrics on a Spotify stream, click Lyrics in Spotify’s playback bar. For Cadence’s animated styles, use **Open local audio…** and choose a recording on your Mac. If Spotify is playing and connected, the file picker offers **Pause Spotify & Play**. The gallery uses the labeled After Hours demo while browsing from Spotify. [Spotify compliance guidance](https://developer.spotify.com/compliance-tips)
 
 The parser supports Lyricsfile 1.0 YAML, Enhanced LRC, standard LRC, timed TTML and plain text. Cadence distinguishes authored word cues, multi-word segments, line timing, mixed coverage, estimated timing, unsynchronized text and instrumental tracks. Source diagnostics show clock correction separately from score provenance. A small clock residual measures transport consistency. The lyric author's timing error cannot be inferred from that measurement.
 

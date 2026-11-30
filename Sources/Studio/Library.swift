@@ -65,13 +65,37 @@ struct Sidebar: View {
     }
 }
 
+@MainActor
+enum GalleryPreview {
+    static func usesDemo(in model: StudioModel) -> Bool {
+        model.document.lines.isEmpty && !model.galleryDemoDocument.lines.isEmpty
+    }
+
+    static func document(for model: StudioModel) -> LyricDocument {
+        if model.document.lines.isEmpty { return model.galleryDemoDocument }
+        return model.document
+    }
+}
+
+struct GalleryScoreLabel: View {
+    @ObservedObject var model: StudioModel
+
+    var body: some View {
+        if GalleryPreview.usesDemo(in: model) {
+            Label("After Hours demo", systemImage: "music.note")
+                .font(.system(size: 10)).foregroundStyle(.secondary)
+                .help("Gallery previews use Cadence Studio’s bundled score.")
+        }
+    }
+}
+
 struct StyleTile: View {
     @ObservedObject var model: StudioModel
     let style: MotionStyle, height: CGFloat
     @State private var hover = false
     @State private var anchor = ProcessInfo.processInfo.systemUptime
     private var start: Double {
-        let doc = model.document
+        let doc = GalleryPreview.document(for: model)
         let candidate = style == .conversation || style == .maps ? 4 : style == .codestyle || style == .constellation ? 2 : 1
         guard !doc.lines.isEmpty else { return 0 }
         let line = doc.lines[min(candidate,doc.lines.count-1)]
@@ -85,9 +109,10 @@ struct StyleTile: View {
             VStack(alignment:.leading,spacing:7) {
                 ZStack(alignment:.topTrailing) {
                     Color.black
-                    CadenceSurface(scene:RenderScene(document:model.document,style:style),options:tileOptions,animated:hover,position:{
+                    CadenceSurface(scene:RenderScene(document:GalleryPreview.document(for: model),style:style),options:tileOptions,animated:hover,position:{
                         guard hover else { return start }
-                        return min(model.playback.track.duration, start + ProcessInfo.processInfo.systemUptime - anchor)
+                        let duration = GalleryPreview.usesDemo(in: model) ? PlaybackTrack.demo.duration : model.playback.track.duration
+                        return min(duration, start + ProcessInfo.processInfo.systemUptime - anchor)
                     }).allowsHitTesting(false)
                     if model.prefs.style == style {
                         Image(systemName:"checkmark").font(.system(size:8,weight:.bold)).foregroundStyle(.black).frame(width:15,height:15).background(Color.amber,in:Circle()).padding(7)
@@ -130,7 +155,7 @@ struct GalleryPage: View {
                         ForEach(["All","Typography","Interfaces","Spatial"],id:\.self) { name in
                             Button(name) { category = name }.buttonStyle(.plain).font(.system(size:12,weight:.medium)).padding(.horizontal,12).padding(.vertical,6).foregroundStyle(category == name ? Color.amber : .secondary).background(category == name ? Color.amber.opacity(0.1) : .clear,in:Capsule())
                         }
-                        Spacer(); Text("\(items.count) styles").font(.caption).foregroundStyle(.secondary)
+                        Spacer(); GalleryScoreLabel(model:model); Text("\(items.count) styles").font(.caption).foregroundStyle(.secondary)
                     }
                     if items.isEmpty { empty("heart","No styles here yet","Use the heart beside a style in the studio to add it to Favorites.") }
                     LazyVGrid(columns:[GridItem(.adaptive(minimum:178,maximum:320),spacing:14)],alignment:.leading,spacing:20) {

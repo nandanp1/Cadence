@@ -9,6 +9,7 @@ final class PresentationPanel: NSPanel {
 
 extension StudioModel {
     func present(immersive: Bool) {
+        guard canPresentVisualization else { message("Choose a local recording or the demo to present animated lyrics."); return }
         guard let screen else { message("Choose a connected display."); return }
         let id = screen.cadenceID
         let applied = profile
@@ -40,7 +41,7 @@ extension StudioModel {
     }
     func refreshVisibility(playing:Bool) {
         for (id,panel) in panels {
-            if !playing && (prefs.profiles[id]?.hidePaused ?? true) { panel.orderOut(nil) }
+            if !canPresentVisualization || (!playing && (prefs.profiles[id]?.hidePaused ?? true)) { panel.orderOut(nil) }
             else if !panel.isVisible { panel.orderFrontRegardless() }
         }
         updateActivity()

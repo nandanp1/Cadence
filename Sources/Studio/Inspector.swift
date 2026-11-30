@@ -103,16 +103,26 @@ struct StudioSheetView: View {
                 if model.playback.source == .demo || model.playback.source == .local {
                     HStack { Image(systemName:"speaker.wave.2"); Slider(value:Binding(get:{model.playback.volume},set:{model.playback.setVolume($0); model.playback.setMuted(false)}),in:0...1); Text("\(Int(model.playback.volume * 100))%").monospacedDigit() }
                 }
-                Divider()
-                HStack { SectionLabel("Lyrics"); Spacer(); Button(model.lyricStatus) { model.sheet = .score }.disabled(model.document.lines.isEmpty) }
-                Toggle("Look up matching lyrics on LRCLIB",isOn:$model.prefs.lookup).onChange(of:model.prefs.lookup) { _,_ in model.refreshLyrics() }
-                Toggle("Estimate missing word timings for this track",isOn:Binding(get:{model.playback.allowsEstimatedTiming},set:{model.playback.setAllowsEstimatedTiming($0); model.refreshLyrics()}))
-                HStack { Text("Timing offset"); Spacer(); Text("\(Int(model.prefs.timingOffset)) ms").monospacedDigit() }
-                Slider(value:$model.prefs.timingOffset,in:-1000...1000,step:10).accessibilityLabel("Lyric timing correction")
-                HStack {
-                    Button("Import lyrics…") { model.importLyrics() }
-                    Button("Look up now") { model.refreshLyrics(remote:true) }.disabled(model.playback.source == .demo || model.playback.track.url == nil)
-                    Spacer(); Button("Reset offset") { model.prefs.timingOffset = 0 }
+                if model.playback.source == .spotify {
+                    Divider()
+                    Text("Animated lyrics are available with local audio and the bundled demo. Spotify’s Lyrics button opens lyrics for supported songs in its own player.")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                    HStack {
+                        Button("Reconnect Spotify") { model.choose(.spotify) }
+                        Button("Open local audio…") { model.choose(.local) }
+                    }
+                } else {
+                    Divider()
+                    HStack { SectionLabel("Lyrics"); Spacer(); Button(model.lyricStatus) { model.sheet = .score }.disabled(model.document.lines.isEmpty) }
+                    Toggle("Look up matching lyrics on LRCLIB",isOn:$model.prefs.lookup).onChange(of:model.prefs.lookup) { _,_ in model.refreshLyrics() }
+                    Toggle("Estimate missing word timings for this track",isOn:Binding(get:{model.playback.allowsEstimatedTiming},set:{model.playback.setAllowsEstimatedTiming($0); model.refreshLyrics()}))
+                    HStack { Text("Timing offset"); Spacer(); Text("\(Int(model.prefs.timingOffset)) ms").monospacedDigit() }
+                    Slider(value:$model.prefs.timingOffset,in:-1000...1000,step:10).accessibilityLabel("Lyric timing correction")
+                    HStack {
+                        Button("Import lyrics…") { model.importLyrics() }
+                        Button("Look up now") { model.refreshLyrics(remote:true) }.disabled(model.playback.source == .demo || model.playback.track.url == nil)
+                        Spacer(); Button("Reset offset") { model.prefs.timingOffset = 0 }
+                    }
                 }
             case .displays:
                 LabeledContent("Screen") { DisplayPicker(model:model) }
@@ -122,14 +132,14 @@ struct StudioSheetView: View {
                 Toggle("Hide when playback pauses",isOn:$model.prefs.hidePaused)
                 Toggle("Keep display awake while presenting",isOn:$model.prefs.keepAwake).onChange(of:model.prefs.keepAwake) { _,_ in model.updateActivity() }
                 Text("Immersive mode presents in your unlocked desktop session. macOS controls the secure Lock Screen.").font(.caption).foregroundStyle(.secondary)
-                HStack { Button("Desktop overlay") { model.present(immersive:false) }; Button("Immersive") { model.present(immersive:true) }; if model.presented.contains(model.prefs.monitor) { Button("Stop") { model.removePresentation(model.prefs.monitor) } } }
+                HStack { Button("Desktop overlay") { model.present(immersive:false) }; Button("Immersive") { model.present(immersive:true) }; if model.presented.contains(model.prefs.monitor) { Button("Stop") { model.removePresentation(model.prefs.monitor) } } }.disabled(!model.canPresentVisualization)
             case .diagnostics:
                 TimelineView(.periodic(from:.now,by:0.25)) { _ in
                     Grid(alignment:.leading,horizontalSpacing:20,verticalSpacing:9) {
                         row("Provider",model.playback.source.rawValue); row("Track",model.playback.track.title)
                         row("Transport",model.playback.isPlaying ? "Playing" : "Paused / stopped")
                         row("Playhead",String(format:"%.3f s / %.3f s",model.playback.position(),model.playback.track.duration))
-                        row("Lyrics",model.lyricStatus); row("Synchronization",model.document.quality.label)
+                        row("Lyrics",model.lyricStatus); row("Synchronization",model.canPresentVisualization ? model.document.quality.label : "Spotify Now Playing only")
                         row("Score","\(model.document.lines.count) lines · \(model.document.words.count) word cues")
                         row("Offset","\(Int(model.prefs.timingOffset)) ms")
                         row("Last clock residual",String(format:"%+.1f ms",model.playback.lastDriftMS))
@@ -140,7 +150,7 @@ struct StudioSheetView: View {
                 if !model.lyricError.isEmpty { Text(model.lyricError).foregroundStyle(Color.amber).font(.caption) }
             case .setup:
                 LabeledContent("Music source") { Menu(model.playback.source.rawValue) { SourceChoices(model:model) }.fixedSize() }
-                Text("Local audio and the demo run on this Mac. Selecting Music requests Automation permission when an eligible Music session is available.").font(.caption).foregroundStyle(.secondary)
+                Text("Local audio and the demo run on this Mac. Selecting Spotify or Music may request macOS Automation access to the running player.").font(.caption).foregroundStyle(.secondary)
                 Picker("Style",selection:$model.prefs.style) { ForEach(MotionStyle.allCases) { Text($0.rawValue).tag($0) } }
                 LabeledContent("Display") { DisplayPicker(model:model) }
                 Button("Finish setup") { model.prefs.configured = true; model.sheet = nil }.buttonStyle(CapsuleAction(primary:true))

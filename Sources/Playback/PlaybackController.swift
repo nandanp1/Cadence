@@ -3,6 +3,7 @@ import AVFoundation
 import Combine
 import CryptoKit
 import Foundation
+import os
 
 @MainActor
 final class PlaybackController: ObservableObject {
@@ -17,9 +18,17 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var isRepeating = true
     @Published private(set) var allowsEstimatedTiming = false
     var canControlTransport: Bool { provider?.acceptsTransport == true }
+    var canRepeat: Bool { (provider as? SpotifyDesktopProvider)?.acceptsRepeat ?? canControlTransport }
     var supportsVolume: Bool { source == .local || source == .demo }
     var lastDriftMS: Double { clock.lastDrift * 1000 }
 
+    private lazy var artworkSession: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = false
+        config.urlCache = nil
+        config.timeoutIntervalForResource = 8
+        return URLSession(configuration:config)
+    }()
     private var provider: (any PlaybackProvider)?
     private var clock = PlaybackClock()
     private var poll: Task<Void, Never>?
@@ -30,6 +39,8 @@ final class PlaybackController: ObservableObject {
     private var queue: [URL] = []
     private var queueIndex = 0
     private let defaults: UserDefaults
+    private let spotifyProvider: @MainActor () -> SpotifyDesktopProvider
+    private let log = Logger(subsystem:"studio.cadence.mac", category:"Playback")
 
     static func demoResource(_ ext: String) -> URL? {
         Bundle.main.url(forResource: "after-hours", withExtension: ext)
@@ -38,7 +49,9 @@ final class PlaybackController: ObservableObject {
     }
     static var demoLyricsURL: URL? { demoResource("ttml") }
 
-    init(defaults: UserDefaults = .standard, startDemo: Bool = true) {
+    init(defaults: UserDefaults = .standard, startDemo: Bool = true,
+         spotifyProvider: @escaping @MainActor () -> SpotifyDesktopProvider = { SpotifyDesktopProvider() }) {
+        self.spotifyProvider = spotifyProvider
         self.defaults = defaults
         if startDemo { selectDemo() }
     }
@@ -61,6 +74,7 @@ final class PlaybackController: ObservableObject {
     }
 
     func selectDemo() {
+        if source == .spotify { isMuted = true }
         reset(to: .demo)
         queue = []
         isRepeating = true
@@ -167,7 +181,7 @@ final class PlaybackController: ObservableObject {
         queue = []
         isRepeating = false
         diagnostic = "Checking \(newSource.rawValue)…"
-        provider = newSource == .spotify ? SpotifyDesktopProvider() : MusicDesktopProvider()
+        provider = newSource == .spotify ? spotifyProvider() : MusicDesktopProvider()
         beginPolling()
     }
 
@@ -176,7 +190,7 @@ final class PlaybackController: ObservableObject {
         let expected = revision
         let interval: Duration = switch source {
         case .appleMusic: .milliseconds(550)
-        case .spotify: .seconds(3)
+        case .spotify: .milliseconds(700)
         case .demo, .local: .milliseconds(220)
         }
         poll = Task { [weak self] in
@@ -200,15 +214,22 @@ final class PlaybackController: ObservableObject {
 
     private func accept(_ sample: PlaybackSample, seek: Bool = false) {
         let changedTrack = track.id != sample.track.id
+        let changedCover = changedTrack || track.artworkURL != sample.track.artworkURL
         let stoppedSeek = !sample.playing && !changedTrack && abs(clock.position(at: sample.hostTime) - sample.seconds) > 0.002
         if track != sample.track { track = sample.track }
         if isPlaying != sample.playing { isPlaying = sample.playing }
         if isRepeating != sample.repeating { isRepeating = sample.repeating }
-        if diagnostic != sample.diagnostic { diagnostic = sample.diagnostic }
+        if diagnostic != sample.diagnostic {
+            diagnostic = sample.diagnostic
+            if source == .spotify { log.notice("Spotify connection: \(sample.diagnostic, privacy:.public)") }
+        }
         clock.update(trackID: track.id, position: sample.seconds, duration: track.duration,
                      playing: sample.playing, seek: seek, at: sample.hostTime)
         // A stationary MTKView runs on demand, including after a seek in the Music app.
         if seek || stoppedSeek { objectWillChange.send() }
+        if source == .spotify && changedCover {
+            loadSpotifyArt(sample.track)
+        }
         if changedTrack {
             allowsEstimatedTiming = defaults.bool(forKey: estimatePreference)
             if source == .appleMusic {
@@ -224,6 +245,36 @@ final class PlaybackController: ObservableObject {
                 }
             }
         }
+    }
+
+    private func loadSpotifyArt(_ item: PlaybackTrack) {
+        mediaLoad?.cancel()
+        artwork = nil
+        guard let url = item.artworkURL, url.scheme == "https",
+              let host = url.host?.lowercased(), host == "i.scdn.co" || host.hasSuffix(".spotifycdn.com") else { return }
+        let request = URLRequest(url:url, cachePolicy:.reloadIgnoringLocalCacheData, timeoutInterval:6)
+        mediaLoad = Task { [weak self, artworkSession] in
+            guard let (bytes,response) = try? await artworkSession.data(for:request),
+                  (response as? HTTPURLResponse)?.statusCode == 200,
+                  response.mimeType?.hasPrefix("image/") == true, bytes.count <= 8_388_608,
+                  let self, !Task.isCancelled, source == .spotify, track.id == item.id, track.artworkURL == url else { return }
+            artwork = NSImage(data:bytes)
+        }
+    }
+
+    /// Called after the open panel explicitly offers to pause Spotify and play the selected file.
+    func handoffToLocal(_ urls: [URL], from trackID: String) async throws {
+        guard let url = urls.first, let spotify = provider as? SpotifyDesktopProvider else { return }
+        let expected = revision
+        let asset = AVURLAsset(url:url)
+        let (playable, protected) = try await asset.load(.isPlayable,.hasProtectedContent)
+        guard playable && !protected else { throw PlaybackFailure.unavailable("The selected file cannot be played by Cadence.") }
+        guard revision == expected, source == .spotify, track.id == trackID else {
+            throw PlaybackFailure.unavailable("The Spotify track changed. Select the recording again to switch playback.")
+        }
+        try await spotify.pauseForLocalPlayback(trackID:trackID)
+        guard revision == expected else { return }
+        openLocalFiles(urls)
     }
 
     private func analyze(_ url: URL) {
@@ -279,7 +330,7 @@ final class PlaybackController: ObservableObject {
         provider?.setVolume(volume, muted: isMuted)
     }
 
-    func setRepeating(_ value: Bool) { dispatch { try await $0.setRepeat(value) } }
+    func setRepeating(_ value: Bool) { guard canRepeat else { return }; dispatch { try await $0.setRepeat(value) } }
 
     private var estimatePreference: String {
         let digest = SHA256.hash(data: Data(track.id.utf8))
@@ -296,7 +347,9 @@ final class PlaybackController: ObservableObject {
     func previousTrack() { changeTrack(forward: false) }
 
     private func changeTrack(forward: Bool) {
-        if source == .appleMusic {
+        if source == .spotify {
+            dispatch(seek: true) { try await ($0 as? SpotifyDesktopProvider)?.skip(forward: forward) }
+        } else if source == .appleMusic {
             dispatch(seek: true) { try await ($0 as? MusicDesktopProvider)?.skip(forward: forward) }
         } else if source == .local, queue.count > 1 {
             if !forward && position() > 3 { seek(to: 0); return }
