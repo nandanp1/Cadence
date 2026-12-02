@@ -50,7 +50,8 @@ final class StudioModel: ObservableObject {
     }()
     let playback: PlaybackController
     let lyrics: LyricsService
-    var panels: [String:PresentationPanel] = [:]
+    var panels: [String: any PresentationWindow] = [:]
+    var retiringImmersive: [String: ImmersiveWindow] = [:]
     private var subscriptions = Set<AnyCancellable>()
     private var lookupTask: Task<Void,Never>?
     private var noticeTask: Task<Void,Never>?
@@ -329,7 +330,9 @@ final class StudioModel: ObservableObject {
     private func reconcileDisplays() {
         screens = NSScreen.screens
         for id in Array(panels.keys) {
-            if let screen = screens.first(where: { $0.cadenceID == id }) { panels[id]?.setFrame(screen.frame, display: true) }
+            if let screen = screens.first(where: { $0.cadenceID == id }) {
+                (panels[id] as? PresentationPanel)?.setFrame(screen.frame, display: true)
+            }
             else { removePresentation(id) }
         }
         if !screens.contains(where: { $0.cadenceID == prefs.monitor }) { selectDisplay(screens.first?.cadenceID ?? "") }

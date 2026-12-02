@@ -51,7 +51,8 @@ struct Sidebar: View {
                     Image(systemName:"display").foregroundStyle(.secondary)
                     VStack(alignment:.leading,spacing:3) {
                         Text(model.monitorName).lineLimit(1).font(.system(size:10,weight:.medium))
-                        Text(model.presented.contains(model.prefs.monitor) ? "Overlay active" : "Preview only").font(.system(size:9)).foregroundStyle(.secondary)
+                        Text(model.panels[model.prefs.monitor].map { $0.immersive ? "Full screen" : "Desktop overlay" } ?? "Preview only")
+                            .font(.system(size:9)).foregroundStyle(.secondary)
                     }
                     Spacer()
                     Image(systemName:"chevron.up.chevron.down").font(.system(size:8)).foregroundStyle(.secondary)

@@ -2,7 +2,7 @@ import SwiftUI
 
 struct StudioView: View {
     @ObservedObject var model: StudioModel
-    @Environment(\.openWindow) private var openWindow
+    @State private var fullScreenAfterDismissal = false
     var body: some View {
         HStack(spacing: 0) {
             Sidebar(model: model).frame(width: 174)
@@ -17,7 +17,17 @@ struct StudioView: View {
         .background(Color.studioBG)
         .preferredColorScheme(.dark).tint(Color.amber)
         .frame(minWidth: 895, minHeight: 650)
-        .sheet(item: $model.sheet) { kind in StudioSheetView(model: model, kind: kind) }
+        .sheet(item: $model.sheet, onDismiss: {
+            if fullScreenAfterDismissal {
+                fullScreenAfterDismissal = false
+                model.present(immersive: true)
+            }
+        }) { kind in
+            StudioSheetView(model: model, kind: kind) {
+                fullScreenAfterDismissal = true
+                model.sheet = nil
+            }
+        }
         .overlay(alignment: .bottom) {
             if !model.notice.isEmpty { Text(model.notice).font(.callout).padding(10).background(.regularMaterial, in: Capsule()).padding(.bottom, 14).allowsHitTesting(false) }
         }
@@ -29,10 +39,10 @@ struct StudioView: View {
             Button { model.sheet = .playback } label: {
                 HStack(spacing: 6) { Circle().fill(model.playback.isPlaying ? Color(red:0.55, green:0.81, blue:0.60) : Color.gray).frame(width: 6,height: 6); Text(model.playback.source.rawValue); Image(systemName:"chevron.down").font(.system(size:8, weight:.bold)) }
             }.buttonStyle(CapsuleAction())
-            Button { model.present(immersive: false) } label: { Label("Apply to display", systemImage:"display") }.buttonStyle(CapsuleAction(primary:true))
+            Button { model.present(immersive: false) } label: { Label("Apply to desktop", systemImage:"display") }.buttonStyle(CapsuleAction(primary:true))
                 .disabled(!model.canPresentVisualization)
                 .opacity(model.canPresentVisualization ? 1 : 0.48)
-                .help(model.canPresentVisualization ? "Apply this style to the selected display" : "Play a song in the selected music source")
+                .help(model.canPresentVisualization ? "Apply a click-through desktop overlay on \(model.monitorName)" : "Play a song in the selected music source")
         }.padding(.horizontal, 24).frame(height: 59)
     }
     var workspace: some View {
@@ -92,8 +102,7 @@ struct StageView: View {
                         Text("LIVE PREVIEW").font(.system(size:9, weight:.medium, design:.monospaced)).tracking(1.1)
                     }.foregroundStyle(.white.opacity(0.7)).padding(.vertical,6).padding(.horizontal,8).background(.black.opacity(0.6),in:Capsule())
                     Spacer()
-                    ToolButton(icon:"arrow.up.left.and.arrow.down.right", label:"Present immersive visualization") { model.present(immersive:true) }.background(.black.opacity(0.6),in:Circle())
-                        .disabled(!model.canPresentVisualization)
+                    FullScreenPresentationButton(model: model).buttonStyle(CapsuleAction())
                 }
                 Spacer()
                 HStack {
@@ -110,6 +119,26 @@ struct StageView: View {
                 }
             }.padding(15)
         }.clipped()
+    }
+}
+
+struct FullScreenPresentationButton: View {
+    @ObservedObject var model: StudioModel
+    var onEnter: (() -> Void)? = nil
+
+    var body: some View {
+        let active = model.panels[model.prefs.monitor]?.immersive == true
+        Button {
+            if active { model.removePresentation(model.prefs.monitor) }
+            else if let onEnter { onEnter() }
+            else { model.present(immersive: true) }
+        } label: {
+            Label(active ? "Exit full screen" : "Present full screen",
+                  systemImage: active ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+        }
+        .disabled(!active && !model.canPresentVisualization)
+        .help(active ? "Exit the full-screen presentation on \(model.monitorName)"
+                     : "Present lyrics full screen on \(model.monitorName). Press Escape to return.")
     }
 }
 

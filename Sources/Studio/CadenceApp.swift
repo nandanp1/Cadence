@@ -27,7 +27,10 @@ struct CadenceApp: App {
                 Button(model.playback.isPlaying ? "Pause" : "Play") { model.playback.toggle() }.keyboardShortcut(" ",modifiers:[]).disabled(!model.playback.canControlTransport)
                 Button("Next style") { model.step(1) }.keyboardShortcut("]",modifiers:.command)
                 Button("Previous style") { model.step(-1) }.keyboardShortcut("[",modifiers:.command)
-                Button("Apply to display") { model.present(immersive:false) }.keyboardShortcut(.return,modifiers:.command).disabled(!model.canPresentVisualization)
+                Divider()
+                Button("Apply to desktop") { model.present(immersive:false) }.keyboardShortcut(.return,modifiers:.command).disabled(!model.canPresentVisualization)
+                FullScreenPresentationButton(model: model)
+                    .keyboardShortcut(.return, modifiers: [.command, .shift])
                 Button("Stop all presentations") { for id in Array(model.presented) { model.removePresentation(id) } }.keyboardShortcut(".",modifiers:[.command,.shift])
             }
         }
@@ -68,10 +71,12 @@ struct CadenceMenu: View {
         Button("Open Motion Studio") { show() }
         Button(model.playback.isPlaying ? "Pause" : "Play") { model.playback.toggle() }.disabled(!model.playback.canControlTransport)
         Divider()
-        Button(model.presented.contains(model.prefs.monitor) ? "Hide visualization" : "Show visualization") {
-            if model.presented.contains(model.prefs.monitor) { model.removePresentation(model.prefs.monitor) }
+        let hasOverlay = model.panels[model.prefs.monitor]?.immersive == false
+        Button(hasOverlay ? "Hide desktop overlay" : "Show desktop overlay") {
+            if hasOverlay { model.removePresentation(model.prefs.monitor) }
             else { model.present(immersive:false) }
-        }.disabled(!model.presented.contains(model.prefs.monitor) && !model.canPresentVisualization)
+        }.disabled(!hasOverlay && !model.canPresentVisualization)
+        FullScreenPresentationButton(model: model)
         Menu("Favorite styles") {
             if model.prefs.favorites.isEmpty { Text("Add a favorite in the studio") }
             ForEach(MotionStyle.allCases.filter { model.prefs.favorites.contains($0) }) { style in

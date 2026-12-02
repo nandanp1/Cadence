@@ -89,6 +89,7 @@ struct DisplayPicker: View {
 struct StudioSheetView: View {
     @ObservedObject var model: StudioModel
     let kind: StudioSheet
+    let enterFullScreen: () -> Void
     @State private var presetName = ""
     var title:String { switch kind { case .playback:"Playback source"; case .displays:"Display output"; case .diagnostics:"Session diagnostics"; case .setup:"Studio setup"; case .preset:"Save a preset"; case .score:"Lyric score" } }
     var body: some View {
@@ -138,14 +139,16 @@ struct StudioSheetView: View {
                 LabeledContent("Screen") { DisplayPicker(model:model) }
                 BackdropPicker(model: model).pickerStyle(.segmented)
                 Toggle("Clock and date",isOn:$model.prefs.showClock)
-                Toggle("Float above other windows",isOn:$model.prefs.alwaysOnTop)
-                Toggle("Hide when playback pauses",isOn:$model.prefs.hidePaused)
+                Toggle("Float desktop overlay above other windows",isOn:$model.prefs.alwaysOnTop)
+                Toggle("Hide desktop overlay while paused",isOn:$model.prefs.hidePaused)
                 Toggle("Keep display awake while presenting",isOn:$model.prefs.keepAwake).onChange(of:model.prefs.keepAwake) { _,_ in model.updateActivity() }
-                Text("Immersive mode presents in your unlocked desktop session. macOS controls the secure Lock Screen.").font(.caption).foregroundStyle(.secondary)
+                Text("Full screen opens a separate Space in your unlocked session. Press Escape to return.").font(.caption).foregroundStyle(.secondary)
                 HStack {
                     Button("Desktop overlay") { model.present(immersive:false) }.disabled(!model.canPresentVisualization)
-                    Button("Immersive") { model.present(immersive:true) }.disabled(!model.canPresentVisualization)
-                    if model.presented.contains(model.prefs.monitor) { Button("Stop") { model.removePresentation(model.prefs.monitor) } }
+                    FullScreenPresentationButton(model: model, onEnter: enterFullScreen)
+                    if model.panels[model.prefs.monitor]?.immersive == false {
+                        Button("Hide overlay") { model.removePresentation(model.prefs.monitor) }
+                    }
                 }
             case .diagnostics:
                 TimelineView(.periodic(from:.now,by:0.25)) { _ in
