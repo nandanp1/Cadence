@@ -4,7 +4,13 @@ Cadence turns a timed lyric score into a native Mac motion graphic. Its Fisheye 
 
 ## Watch Cadence
 
-Play either 10-second clip and turn on sound to hear the original *After Hours* recording. Both styles follow the song’s authored word timestamps.
+### Drake · Controlla
+
+This silent Fisheye Visual clip follows the title refrain at **0:50.430–1:00.170** in the *Views* album version. The red highlight advances on the eight word timestamps in the score. [Listen to the recording on Spotify](https://open.spotify.com/track/06Tan5mYzzKmbkP8WwHq4y) · [Timing source](https://lrclib.net/api/get/22631)
+
+[Watch the Controlla visual (MP4)](QA/Examples/controlla-fisheye.mp4)
+
+The two *After Hours* clips below include audio. Turn on sound to hear how each style follows the same original recording.
 
 ### Fisheye Visual
 
