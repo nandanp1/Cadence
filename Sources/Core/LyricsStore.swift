@@ -44,6 +44,13 @@ final class LyricsStore {
         return sqlite3_step(s) == SQLITE_ROW && sqlite3_column_double(s, 0) > now.timeIntervalSince1970
     }
 
+    func forgetMissing(_ key: String) {
+        guard let s = statement("DELETE FROM misses WHERE signature=?") else { return }
+        defer { sqlite3_finalize(s) }
+        bind(key, to: s, index: 1)
+        sqlite3_step(s)
+    }
+
     func recordMissing(_ key: String, now: Date) {
         // Expired negative results may become available when the provider receives a new submission.
         sqlite3_exec(database, "DELETE FROM misses WHERE expires <= unixepoch()", nil, nil, nil)

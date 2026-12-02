@@ -20,6 +20,7 @@
 		34E42229FA7BD69DF64B6F2E /* Fisheye.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCCCC07E495C8557C8F15F8D /* Fisheye.swift */; };
 		3987D2261E3A3DDCCE630B38 /* StudioTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69064DF3B34FC09EB31DD080 /* StudioTests.swift */; };
 		399DB3585FD97ABCB67317E3 /* Library.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03DF5A50C24B4704F4A7A7F3 /* Library.swift */; };
+		3B21AED0B2CF20DA7AD7F851 /* SpotifySyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27B680C58777652C85282899 /* SpotifySyncTests.swift */; };
 		4D08DC0534E4DEB76FE464AB /* Conversation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DF3042C76962EC51D4D4526 /* Conversation.swift */; };
 		4DF9421BAADA7C9B4AEFF4B8 /* after-hours.ttml in Resources */ = {isa = PBXBuildFile; fileRef = 79DF996CC7CD66DA14F9689F /* after-hours.ttml */; };
 		68C12B45087C1809384AE26E /* after-hours.m4a in Resources */ = {isa = PBXBuildFile; fileRef = BCE0F6105F09C9704C96EACD /* after-hours.m4a */; };
@@ -74,6 +75,7 @@
 		269E6F9FCF0983970CEE5184 /* PlaybackController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackController.swift; sourceTree = "<group>"; };
 		27424343ECF57F542360A046 /* Stage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Stage.swift; sourceTree = "<group>"; };
 		2747B5C0BD75EFECA1D2569B /* Cadence.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Cadence.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		27B680C58777652C85282899 /* SpotifySyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotifySyncTests.swift; sourceTree = "<group>"; };
 		34EFD85D85ABC82381A71BF0 /* Typography.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Typography.swift; sourceTree = "<group>"; };
 		3AA291D1B0F3C2DA262C7D76 /* LyricsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsStore.swift; sourceTree = "<group>"; };
 		405D67ADF3C30C7229D16DED /* CadenceShaders.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = CadenceShaders.metal; sourceTree = "<group>"; };
@@ -190,6 +192,7 @@
 		6EDBC93BCCECB806D7761828 /* Studio */ = {
 			isa = PBXGroup;
 			children = (
+				27B680C58777652C85282899 /* SpotifySyncTests.swift */,
 				69064DF3B34FC09EB31DD080 /* StudioTests.swift */,
 			);
 			path = Studio;
@@ -468,6 +471,7 @@
 				C8FB07C3ADFDF5DAF65D54A0 /* MotionTests.swift in Sources */,
 				7492CC43D6D1B03C2C534EB0 /* PlaybackTests.swift in Sources */,
 				CCF61A351BCBA4AB6D947696 /* PrintStyleTests.swift in Sources */,
+				3B21AED0B2CF20DA7AD7F851 /* SpotifySyncTests.swift in Sources */,
 				3987D2261E3A3DDCCE630B38 /* StudioTests.swift in Sources */,
 				136D5F22CD30C5607E13FEE9 /* SyncTests.swift in Sources */,
 			);
@@ -490,13 +494,13 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Cadence.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				INFOPLIST_FILE = Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.0.1;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = studio.cadence.mac;
 				PRODUCT_NAME = Cadence;
 				SDKROOT = macosx;
@@ -509,13 +513,13 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Cadence.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				INFOPLIST_FILE = Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.0.1;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = studio.cadence.mac;
 				PRODUCT_NAME = Cadence;
 				SDKROOT = macosx;

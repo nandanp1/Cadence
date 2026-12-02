@@ -211,14 +211,19 @@ final class StagePainter {
         if style == .conversation { conversation(); return }
         if style == .notifications { conversation(notification: true); return }
         guard let i = sample.wordIndex, i < plan.words.count else {
+            if let line = sample.lineIndex, scene.document.lines[line].words.isEmpty {
+                if style == .fisheye || style == .fisheyeVisual {
+                    lineLens(line, illustrations: style == .fisheyeVisual)
+                } else {
+                    text(scene.document.lines[line].text,x: 0,y: 0,size: 84,color: ink,maxWidth: 840)
+                }
+                return
+            }
             if style == .fisheye || style == .fisheyeVisual,
                let hold = plan.restPose(at: time) {
                 globalAlpha *= hold.visibility
                 lensStack(hold.index, illustrations: style == .fisheyeVisual, duringRest: true)
                 return
-            }
-            if let line = sample.lineIndex, scene.document.lines[line].words.isEmpty {
-                text(scene.document.lines[line].text,x: 0,y: 0,size: 84,color: ink,maxWidth: 840)
             }
             return
         }

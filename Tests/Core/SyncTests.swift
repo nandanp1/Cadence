@@ -21,6 +21,7 @@ final class SyncTests: XCTestCase {
         clock.update(trackID: "one", position: 0.125, duration: 10, playing: true, at: 84.125)
         XCTAssertEqual(clock.position(at: 84.125), 0.125)
         clock.update(trackID: "two", position: 0, duration: 600, playing: true, at: 84.5)
+        XCTAssertFalse(clock.update(trackID: "one", position: 10, duration: 10, playing: false, at: 84.4))
         XCTAssertEqual(clock.trackID, "two")
         XCTAssertEqual(clock.position(at: 85), 0.5)
         XCTAssertEqual(clock.lastDrift, 0)

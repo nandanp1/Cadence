@@ -16,6 +16,8 @@ The provider sends an identifying User-Agent, spaces requests, honors Retry-Afte
 
 The parser normalizes half-open cue intervals and preserves the source timing granularity. A score precomputes overlap-aware search indexes for lines and words. Estimated words carry provenance. Turning estimation off reinterprets the original source, so an estimate never becomes an authored cue after saving.
 
+For Spotify Desktop, the track URI keys the local import and estimation preference. The current metadata and playback source identify each lookup request. A track change clears the old score before the new lookup starts. A delayed result can update only its own selection. Pause and seek update the same clock that drives the preview, applied display and immersive view. Imported scores work offline.
+
 ## Render and presentation
 
 The motion director precomputes phrase grouping, semantic motifs, repeating hooks and section treatments. Core Text shapes runs into bounded coverage textures. A Metal command queue and cached pipelines serve multiple independent MTKViews. Shaped runs are drawn on a tessellated surface. Timing drives the mesh, masks, material response and semantic drawings. The compositor draws its own edge field with a transparent center in lighting-only mode. [Renderer detail](Motion.md)

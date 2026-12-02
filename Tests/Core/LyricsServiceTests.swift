@@ -5,10 +5,15 @@ private actor CountingProvider: RemoteLyricsProvider {
     var count = 0
     let record: RemoteLyricsRecord?
     let fail: Bool
-    init(_ record: RemoteLyricsRecord?, fail: Bool = false) { self.record = record; self.fail = fail }
+    let delay: Duration
+    init(_ record: RemoteLyricsRecord?, fail: Bool = false, delay: Duration = .milliseconds(20)) {
+        self.record = record
+        self.fail = fail
+        self.delay = delay
+    }
     func fetch(_ query: RecordingQuery) async throws -> ProviderLyricsResult {
         count += 1
-        try await Task.sleep(for: .milliseconds(20))
+        try await Task.sleep(for: delay)
         if fail { throw URLError(.notConnectedToInternet) }
         return ProviderLyricsResult(record: record)
     }
@@ -30,7 +35,14 @@ private final class FixtureURLProtocol: URLProtocol, @unchecked Sendable {
             response = HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: nil)!
         } else {
             response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
-            body = Data(#"[{"trackName":"Moon","artistName":"Glow","albumName":"Disk","duration":60,"instrumental":false,"syncedLyrics":"[00:01.00]blue flame"}]"#.utf8)
+            body = Data("""
+                [
+                  {"trackName":"Moon","artistName":"Glow","albumName":"Alternate","duration":null,
+                   "instrumental":false,"plainLyrics":"Incorrect recording"},
+                  {"trackName":"Moon","artistName":"Glow","albumName":"Disk","duration":60,
+                   "instrumental":false,"syncedLyrics":"[00:01.00]blue flame"}
+                ]
+                """.utf8)
         }
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: body)
@@ -87,6 +99,28 @@ private final class FixtureURLProtocol: URLProtocol, @unchecked Sendable {
         XCTAssertEqual(count, 0)
     }
 
+    func testOrdinaryLookupJoinsExplicitRetryWhileAnEarlierMissIsCached() async throws {
+        let database = db
+        defer { try? FileManager.default.removeItem(at: database) }
+        let first = LyricsService(provider: CountingProvider(nil), storeURL: database)
+        let missing = try await first.lookup(title: "Møon", artist: "Glōw", album: "Disk", duration: 60)
+        XCTAssertNil(missing)
+
+        let provider = CountingProvider(record(), delay: .milliseconds(180))
+        let service = LyricsService(provider: provider, storeURL: database)
+        async let retried = service.lookup(title: "Møon", artist: "Glōw", album: "Disk", duration: 60, retryMissing: true)
+        for _ in 0..<200 {
+            if await provider.count > 0 { break }
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        let ordinary = try await service.lookup(title: "Møon", artist: "Glōw", album: "Disk", duration: 60)
+        let explicit = try await retried
+        XCTAssertEqual(ordinary?.lines.first?.text, "Blue fire")
+        XCTAssertEqual(explicit?.lines.first?.text, ordinary?.lines.first?.text)
+        let count = await provider.count
+        XCTAssertEqual(count, 1)
+    }
+
     func testTransportErrorsAreNotNegativeCached() async throws {
         let database = db
         defer { try? FileManager.default.removeItem(at: database) }
@@ -102,12 +136,14 @@ private final class FixtureURLProtocol: URLProtocol, @unchecked Sendable {
         XCTAssertEqual(count, 2)
     }
 
-    func testLRCLIBExactMissUsesSearchAndSendsIdentification() async throws {
+    func testLRCLIBExactMissSearchSkipsNullDurationRowAndSendsIdentification() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [FixtureURLProtocol.self]
         let provider = LRCLIBProvider(session: URLSession(configuration: config))
         let result = try await provider.fetch(RecordingQuery(title: "Moon", artist: "Glow", album: "Disk", duration: 60))
         XCTAssertEqual(result.record?.trackName, "Moon")
+        XCTAssertEqual(result.record?.albumName, "Disk")
+        XCTAssertEqual(result.record?.syncedLyrics, "[00:01.00]blue flame")
     }
 
     func testServerRetryAfterPersistsAcrossRequests() async throws {

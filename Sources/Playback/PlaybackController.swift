@@ -216,6 +216,9 @@ final class PlaybackController: ObservableObject {
         let changedTrack = track.id != sample.track.id
         let changedCover = changedTrack || track.artworkURL != sample.track.artworkURL
         let stoppedSeek = !sample.playing && !changedTrack && abs(clock.position(at: sample.hostTime) - sample.seconds) > 0.002
+        // A poll and a user transport command can finish out of order.
+        guard clock.update(trackID: sample.track.id, position: sample.seconds, duration: sample.track.duration,
+                           playing: sample.playing, seek: seek, at: sample.hostTime) else { return }
         if track != sample.track { track = sample.track }
         if isPlaying != sample.playing { isPlaying = sample.playing }
         if isRepeating != sample.repeating { isRepeating = sample.repeating }
@@ -223,8 +226,6 @@ final class PlaybackController: ObservableObject {
             diagnostic = sample.diagnostic
             if source == .spotify { log.notice("Spotify connection: \(sample.diagnostic, privacy:.public)") }
         }
-        clock.update(trackID: track.id, position: sample.seconds, duration: track.duration,
-                     playing: sample.playing, seek: seek, at: sample.hostTime)
         // A stationary MTKView runs on demand, including after a seek in the Music app.
         if seek || stoppedSeek { objectWillChange.send() }
         if source == .spotify && changedCover {

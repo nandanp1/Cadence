@@ -10,6 +10,8 @@ The lens projects each shaped word onto a 24 × 8 mesh. The vertex shader change
 
 ## Fisheye timing
 
+For a line-timed score, the lens carries the whole phrase. Core Text wraps long lines before they reach the mesh. A single colored block follows the active phrase, adjacent lines turn toward or away from the viewer and explicit instrumental gaps leave the stage empty. Word-timed and estimated scores use the word conveyor. [Example of the line-timed renderer](../QA/Renderer/fisheye-lines.png)
+
 The local Fisheye reference shows a red stamp below a magnified word, an upper perspective fold and short upward smears. The transition inspection used adjacent frames around 3 seconds in the 25-second clip. Cadence uses a continuous drum coordinate. Anticipation starts up to 95 ms before the next timestamp and advances 40 percent of the distance. The remaining travel begins precisely on the next timestamp. The new active stamp is visible during that travel. A sustained terminal word can expand into a single-word composition, then return to its slot.
 
 During a short breath, the drum continues turning and its stamp extinguishes. A longer instrumental rest fades to the background. A line-only score presents the complete line. Untimed text has a static excerpt. The score's timing provenance remains available to the studio.

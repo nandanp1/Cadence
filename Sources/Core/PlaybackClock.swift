@@ -11,10 +11,11 @@ struct PlaybackClock: Sendable {
     private var correction: Double = 0
     private var correctionWindow: Double = 0.5
 
+    @discardableResult
     mutating func update(trackID: String, position: Double, duration: Double, playing: Bool,
-                         seek: Bool = false, at now: Double = ProcessInfo.processInfo.systemUptime) {
-        guard position.isFinite, now.isFinite, duration.isFinite, duration >= 0 else { return }
-        guard self.trackID != trackID || now >= anchorTime else { return }
+                         seek: Bool = false, at now: Double = ProcessInfo.processInfo.systemUptime) -> Bool {
+        guard position.isFinite, now.isFinite, duration.isFinite, duration >= 0,
+              self.trackID == nil || now >= anchorTime else { return false }
         let reported = max(0, duration > 0 ? min(position, duration) : position)
         let predicted = self.position(at: now)
         let drift = reported - predicted
@@ -29,6 +30,7 @@ struct PlaybackClock: Sendable {
         self.duration = duration
         self.playing = playing
         anchorTime = now
+        return true
     }
 
     func position(at now: Double = ProcessInfo.processInfo.systemUptime, offsetMS: Double = 0) -> Double {

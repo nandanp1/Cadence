@@ -3,6 +3,7 @@ import SwiftUI
 import Combine
 import CoreImage
 import UniformTypeIdentifiers
+import os
 
 @MainActor
 final class StudioModel: ObservableObject {
@@ -13,12 +14,32 @@ final class StudioModel: ObservableObject {
     @Published var document = LyricDocument(lines: [], quality: .plain)
     @Published var lyricStatus = "Loading score…"
     @Published var lyricError = ""
+    @Published private(set) var isLoadingLyrics = false
     @Published var notice = ""
     @Published var screens = NSScreen.screens
     @Published var presented: Set<String> = []
     @Published var palette: (String,String)?
     private let defaults: UserDefaults
-    var canPresentVisualization: Bool { playback.source != .spotify }
+    private let log = Logger(subsystem: "studio.cadence.mac", category: "Lyrics")
+    var canImportLyrics: Bool { Self.acceptsScore(playback.track, from: playback.source) }
+    var canLookUpLyrics: Bool {
+        canImportLyrics && playback.source != .demo
+            && !playback.track.artist.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+    var canPresentVisualization: Bool { playback.source != .spotify || canImportLyrics }
+
+    private static func acceptsScore(_ track: PlaybackTrack, from source: MusicSource) -> Bool {
+        guard track.duration.isFinite, track.duration > 0,
+              !track.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        switch source {
+        case .demo: return track.id == PlaybackTrack.demo.id
+        case .local, .appleMusic: return track.url?.isFileURL == true
+        case .spotify:
+            let uri = track.id.split(separator: ":", maxSplits: 2, omittingEmptySubsequences: false)
+            return uri.count == 3 && uri[0] == "spotify" && (uri[1] == "track" || uri[1] == "local") && !uri[2].isEmpty
+        }
+    }
+
     lazy var galleryDemoDocument: LyricDocument = {
         guard let file = PlaybackController.demoLyricsURL,
               let text = try? String(contentsOf:file, encoding:.utf8),
@@ -34,7 +55,14 @@ final class StudioModel: ObservableObject {
     private var lookupTask: Task<Void,Never>?
     private var noticeTask: Task<Void,Never>?
     private var activity: NSObjectProtocol?
-    private var lastTrackKey = ""
+    private struct ScoreTarget: Equatable {
+        let source: MusicSource
+        let track: PlaybackTrack
+    }
+    private var lastTarget: ScoreTarget?
+    // The active response also supports re-estimating a one-off lookup with networking disabled.
+    private var activeRecord: RemoteLyricsRecord?
+    private var target: ScoreTarget { ScoreTarget(source: playback.source, track: playback.track) }
 
     static var sessionDefaults: UserDefaults {
         #if DEBUG
@@ -45,16 +73,28 @@ final class StudioModel: ObservableObject {
         #endif
         return .standard
     }
-    init(defaults: UserDefaults = StudioModel.sessionDefaults, playbackController: PlaybackController? = nil) {
+    init(defaults: UserDefaults = StudioModel.sessionDefaults, playbackController: PlaybackController? = nil, lyricsService: LyricsService? = nil) {
         self.defaults = defaults
-        lyrics = defaults === UserDefaults.standard ? LyricsService() : LyricsService(storeURL: FileManager.default.temporaryDirectory.appending(path:"cadence-qa-" + UUID().uuidString + ".sqlite"))
+        lyrics = lyricsService ?? (defaults === UserDefaults.standard ? LyricsService() : LyricsService(storeURL: FileManager.default.temporaryDirectory.appending(path:"cadence-qa-" + UUID().uuidString + ".sqlite")))
         let spotifyRequested = ProcessInfo.processInfo.arguments.contains("--connect-spotify")
         playback = playbackController ?? PlaybackController(defaults: defaults, startDemo: !spotifyRequested)
         prefs = StudioPreferences.load(defaults)
         if !screens.contains(where: { $0.cadenceID == prefs.monitor }) { prefs.monitor = screens.first?.cadenceID ?? "" }
         playback.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &subscriptions)
-        playback.$track.sink { [weak self] _ in
-            Task { @MainActor in self?.trackUpdated() }
+        playback.$track.sink { [weak self] next in
+            guard let self else { return }
+            let incoming = ScoreTarget(source: playback.source, track: next)
+            guard incoming != lastTarget else { return }
+            lastTarget = incoming
+            // @Published sends the incoming track before the controller finishes updating
+            // its clock and per-track preferences. Clear the previous score synchronously.
+            activeRecord = nil
+            document = LyricDocument(lines: [], quality: .plain)
+            refreshLyrics(for: incoming, remote: false)
+            Task { @MainActor [weak self] in
+                guard let self, target == incoming else { return }
+                refreshVisibility(playing: playback.isPlaying)
+            }
         }.store(in: &subscriptions)
         playback.$isPlaying.sink { [weak self] playing in
             Task { @MainActor in self?.refreshVisibility(playing: playing) }
@@ -64,7 +104,6 @@ final class StudioModel: ObservableObject {
             Task { @MainActor in self?.reconcileDisplays() }
         }.store(in: &subscriptions)
         if spotifyRequested { playback.selectExternal(.spotify) }
-        trackUpdated()
     }
 
     var screen: NSScreen? { screens.first { $0.cadenceID == prefs.monitor } ?? screens.first }
@@ -96,87 +135,138 @@ final class StudioModel: ObservableObject {
         opt.albumAccentHex = palette?.1
         return opt
     }
-    func trackUpdated() {
-        let t = playback.track
-        let key = [playback.source.rawValue, t.id, t.title, t.artist, String(Int(t.duration))].joined(separator: "|")
-        guard key != lastTrackKey else { return }
-        lastTrackKey = key
-        refreshLyrics()
-    }
     func refreshLyrics(remote: Bool = false) {
+        refreshLyrics(for: target, remote: remote)
+    }
+
+    private func refreshLyrics(for selection: ScoreTarget, remote: Bool) {
+        let track = selection.track
         lookupTask?.cancel()
-        document = LyricDocument(lines: [], quality: .plain)
         lyricError = ""
-        let t = playback.track, source = playback.source
-        let estimate = playback.allowsEstimatedTiming
-        if source == .spotify {
-            lyricStatus = "Synchronized visuals unavailable for Spotify playback"
-            for id in Array(presented) { removePresentation(id) }
+        guard Self.acceptsScore(track, from: selection.source) else {
+            isLoadingLyrics = false
+            if selection.source == .spotify && track.duration > 0 {
+                lyricStatus = "Choose a song in Spotify to sync lyrics"
+            } else {
+                lyricStatus = "Waiting for a track"
+            }
             return
         }
-        guard source == .demo || ((source == .local || source == .appleMusic) && t.url != nil && t.duration > 0) else {
-            lyricStatus = "Waiting for an eligible track"
-            return
-        }
+        isLoadingLyrics = true
         lyricStatus = "Looking for lyrics…"
-        let online = prefs.lookup
         lookupTask = Task {
+            guard !Task.isCancelled, target == selection else { return }
+            let estimate = playback.allowsEstimatedTiming
+            let shouldLookUp = (prefs.lookup || remote) && canLookUpLyrics
+            defer { if !Task.isCancelled, target == selection { isLoadingLyrics = false } }
             do {
-                if !remote, let saved = try await lyrics.imported(trackID: t.id, duration: t.duration, estimate: estimate) {
-                    try Task.checkCancellation()
-                    document = saved; lyricStatus = "Imported score"
+                try Task.checkCancellation()
+                if let saved = try await lyrics.imported(trackID: track.id, duration: track.duration, estimate: estimate) {
+                    guard !Task.isCancelled, target == selection else { return }
+                    activeRecord = nil
+                    applyScore(saved, source: "Imported score")
                     return
                 }
-                let sidecar = t.url.flatMap { url in
+                let sidecar = track.url.flatMap { url in
                     ["ttml","lyricsfile.yaml","lyricsfile","yaml","yml","elrc","lrc","xml","txt"].map { url.deletingPathExtension().appendingPathExtension($0) }.first { FileManager.default.fileExists(atPath: $0.path) }
                 }
-                if !remote, let file = (source == .demo ? PlaybackController.demoLyricsURL : sidecar) {
-                    let parsed = try await Self.parse(file, duration: t.duration, estimate: estimate)
-                    try Task.checkCancellation()
+                if let file = (selection.source == .demo ? PlaybackController.demoLyricsURL : sidecar), !remote || selection.source == .demo {
+                    let (_, parsed) = try await Self.readScore(file, duration: track.duration, estimate: estimate)
+                    guard !Task.isCancelled, target == selection else { return }
+                    activeRecord = nil
                     document = parsed
-                    lyricStatus = source == .demo ? "Original studio score" : "Local sidecar"
-                } else if (online || remote) && source != .demo {
-                    let result = try await lyrics.lookup(title: t.title, artist: t.artist, album: t.album, duration: t.duration, estimate: estimate)
+                    lyricStatus = selection.source == .demo ? "Original studio score" : "Local sidecar"
+                } else if shouldLookUp || activeRecord != nil {
                     try Task.checkCancellation()
-                    if let result { document = result; lyricStatus = "LRCLIB" }
-                    else { lyricStatus = "No lyrics found" }
-                } else { lyricStatus = "Import a lyric score" }
+                    let record: RemoteLyricsRecord?
+                    if let activeRecord, !remote {
+                        record = activeRecord
+                    } else {
+                        let query = RecordingQuery(title: track.title, artist: track.artist, album: track.album, duration: track.duration)
+                        record = try await lyrics.lookupRecord(query, retryMissing: remote)
+                    }
+                    try Task.checkCancellation()
+                    let result = try await Self.parse(record, duration: track.duration, estimate: estimate)
+                    guard !Task.isCancelled, target == selection else { return }
+                    activeRecord = record
+                    if let result {
+                        applyScore(result, source: "LRCLIB")
+                    } else {
+                        document = LyricDocument(lines: [], quality: .plain)
+                        lyricStatus = "No lyrics found"
+                    }
+                } else {
+                    guard !Task.isCancelled, target == selection else { return }
+                    document = LyricDocument(lines: [], quality: .plain)
+                    lyricStatus = "Import a lyric score"
+                }
             } catch {
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, target == selection else { return }
                 lyricStatus = "Lyrics unavailable"
                 lyricError = error.localizedDescription
             }
         }
     }
-    nonisolated static func parse(_ file: URL, duration: Double, estimate: Bool) async throws -> LyricDocument {
-        try await Task.detached(priority: .userInitiated) {
+
+    private func applyScore(_ score: LyricDocument, source: String) {
+        document = score
+        lyricStatus = source
+        if playback.source == .spotify {
+            log.notice("Spotify score loaded: source=\(source, privacy: .public), timing=\(score.quality.rawValue, privacy: .public), lines=\(score.lines.count, privacy: .public), word cues=\(score.words.count, privacy: .public)")
+        }
+    }
+
+    nonisolated private static func parse(_ record: RemoteLyricsRecord?, duration: Double, estimate: Bool) async throws -> LyricDocument? {
+        try Task.checkCancellation()
+        return try record?.document(duration: duration, estimate: estimate)
+    }
+
+    nonisolated private static func readScore(_ file: URL, duration: Double, estimate: Bool) async throws -> (String, LyricDocument) {
+        let reader = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
             let data = try Data(contentsOf: file, options: .mappedIfSafe)
             guard data.count <= 8_000_000 else { throw CocoaError(.fileReadTooLarge) }
-            let source = String(data: data, encoding: .utf8) ?? (data.starts(with: [0xff,0xfe]) || data.starts(with: [0xfe,0xff]) ? String(data: data, encoding: .utf16) : nil)
-            guard let source else { throw CocoaError(.fileReadInapplicableStringEncoding) }
-            return try LyricsParser.parse(source, format: file.pathExtension, duration: duration, estimate: estimate)
-        }.value
+            let text = String(data: data, encoding: .utf8) ?? (data.starts(with: [0xff,0xfe]) || data.starts(with: [0xfe,0xff]) ? String(data: data, encoding: .utf16) : nil)
+            guard let text else { throw CocoaError(.fileReadInapplicableStringEncoding) }
+            try Task.checkCancellation()
+            return (text, try LyricsParser.parse(text, format: file.pathExtension, duration: duration, estimate: estimate))
+        }
+        return try await withTaskCancellationHandler { try await reader.value } onCancel: { reader.cancel() }
     }
+
     func importLyrics() {
-        let t = playback.track
-        guard playback.source == .demo || t.url != nil else { message("Choose the demo or a local track first."); return }
+        guard canImportLyrics else { message("Choose a song before importing lyrics."); return }
+        let selection = target
         let panel = NSOpenPanel()
-        panel.title = "Import a lyric score"
+        panel.title = "Import lyrics for " + selection.track.title
         panel.allowedContentTypes = ["ttml","xml","lyricsfile","yaml","yml","elrc","lrc","txt"].compactMap { UTType(filenameExtension: $0) }
         guard panel.runModal() == .OK, let file = panel.url else { return }
-        let estimate = playback.allowsEstimatedTiming
+        guard target == selection else { message("The song changed. Choose a score for the current song."); return }
+        importLyrics(from: file)
+    }
+
+    func importLyrics(from file: URL) {
+        guard canImportLyrics else { message("Choose a song before importing lyrics."); return }
+        let selection = target, estimate = playback.allowsEstimatedTiming
         lookupTask?.cancel()
+        isLoadingLyrics = true
         lookupTask = Task {
+            defer { if !Task.isCancelled, target == selection { isLoadingLyrics = false } }
             do {
-                let result = try await Self.parse(file, duration: t.duration, estimate: estimate)
-                try Task.checkCancellation()
-                var encoding = String.Encoding.utf8
-                let text = try String(contentsOf: file, usedEncoding: &encoding)
-                try await lyrics.storeImport(text, format: file.pathExtension, trackID: t.id)
-                try Task.checkCancellation()
-                document = result; lyricStatus = "Imported score"; lyricError = ""
+                let (text, result) = try await Self.readScore(file, duration: selection.track.duration, estimate: estimate)
+                guard !Task.isCancelled, target == selection else { return }
+                try await lyrics.storeImport(text, format: file.pathExtension, trackID: selection.track.id)
+                guard !Task.isCancelled, target == selection else { return }
+                activeRecord = nil
+                applyScore(result, source: "Imported score")
+                lyricError = ""
                 message("Imported " + file.lastPathComponent)
-            } catch { if !Task.isCancelled { message(error.localizedDescription) } }
+            } catch {
+                guard !Task.isCancelled, target == selection else { return }
+                lyricError = error.localizedDescription
+                if document.lines.isEmpty && document.quality != .instrumental { lyricStatus = "Import failed" }
+                message(error.localizedDescription)
+            }
         }
     }
     func choose(_ source: MusicSource) {

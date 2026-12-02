@@ -9,7 +9,7 @@ final class PresentationPanel: NSPanel {
 
 extension StudioModel {
     func present(immersive: Bool) {
-        guard canPresentVisualization else { message("Choose a local recording or the demo to present animated lyrics."); return }
+        guard canPresentVisualization else { message("Play a song in the selected music source to present its visualization."); return }
         guard let screen else { message("Choose a connected display."); return }
         let id = screen.cadenceID
         let applied = profile
@@ -52,15 +52,18 @@ struct PresentationView: View {
     @ObservedObject var model: StudioModel
     let profile: DisplayProfile, immersive: Bool, displayID: String
     @State private var hover = false
+    private var usesArtwork: Bool {
+        profile.backdrop == .artwork && model.playback.source != .spotify
+    }
     var options: StudioOptions {
         var options = model.resolved(profile.options)
         if profile.backdrop == .wallpaper { options.backgroundOpacity = 0 }
-        if profile.backdrop == .artwork { options.backgroundOpacity *= 0.36 }
+        if usesArtwork { options.backgroundOpacity *= 0.36 }
         return options
     }
     var body: some View {
         ZStack {
-            if !profile.options.lightingOnly, profile.backdrop == .artwork, let image = model.playback.artwork {
+            if !profile.options.lightingOnly, usesArtwork, let image = model.playback.artwork {
                 GeometryReader { proxy in Image(nsImage:image).resizable().scaledToFill().frame(width:proxy.size.width,height:proxy.size.height).clipped().blur(radius:18).overlay(Color.black.opacity(0.42)) }
             }
             CadenceSurface(scene:RenderScene(document:model.document,style:profile.style),options:options,animated:model.playback.isPlaying, energy:{model.playback.analysis?.pulse(at:$0) ?? 0},position:{model.playhead()})

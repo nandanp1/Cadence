@@ -32,7 +32,8 @@ struct RecordingQuery: Sendable {
     }
 
     func score(_ record: RemoteLyricsRecord) -> Double? {
-        let candidate = RecordingQuery(title: record.trackName, artist: record.artistName, album: record.albumName, duration: record.duration)
+        let candidateDuration = record.duration ?? 0
+        let candidate = RecordingQuery(title: record.trackName, artist: record.artistName, album: record.albumName, duration: candidateDuration)
         guard !Self.normalized(baseTitle).isEmpty,
               Self.normalized(baseTitle) == Self.normalized(candidate.baseTitle),
               Self.normalized(mainArtist) == Self.normalized(candidate.mainArtist) else { return nil }
@@ -42,8 +43,8 @@ struct RecordingQuery: Sendable {
             let secondAlbum = Set(Self.normalized(record.albumName).split(separator: " ").map(String.init))
             if firstAlbum.isDisjoint(with: venueTokens) != secondAlbum.isDisjoint(with: venueTokens) { return nil }
         }
-        let distance = abs(duration - record.duration)
-        guard duration <= 0 || (record.duration > 0 && distance <= 2) else { return nil }
+        let distance = abs(duration - candidateDuration)
+        guard duration <= 0 || (candidateDuration > 0 && distance <= 2) else { return nil }
         var value = 20.0
         if Self.normalized(album) == Self.normalized(record.albumName) { value += 9 }
         if Self.normalized(title) == Self.normalized(record.trackName) { value += 5 }
@@ -57,7 +58,7 @@ struct RemoteLyricsRecord: Decodable, Sendable {
     let trackName: String
     let artistName: String
     let albumName: String
-    let duration: Double
+    let duration: Double?
     let instrumental: Bool
     let hasWordSync: Bool?
     let lyricsfile: String?
@@ -151,7 +152,8 @@ actor LRCLIBProvider: RemoteLyricsProvider {
         parts.queryItems = fields.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
         guard let url = parts.url else { throw RemoteLyricsError.response }
         var request = URLRequest(url: url)
-        request.setValue("Cadence/1.0 (https://github.com/nandanp1/Cadence)", forHTTPHeaderField: "User-Agent")
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.1.0"
+        request.setValue("Cadence/\(version) (https://github.com/nandanp1/Cadence)", forHTTPHeaderField: "User-Agent")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         await acquire()
         defer { release() }
@@ -207,7 +209,11 @@ actor LyricsService {
     private let provider: any RemoteLyricsProvider
     private let store: LyricsStore?
     private var memory: [String: (record: RemoteLyricsRecord, expiry: Date)] = [:]
-    private var pending: [String: Task<ProviderLyricsResult, Error>] = [:]
+    private struct PendingRequest {
+        let task: Task<RemoteLyricsRecord?, Error>
+        var readers: Set<UUID>
+    }
+    private var pending: [String: PendingRequest] = [:]
 
     init(provider: any RemoteLyricsProvider = LRCLIBProvider(), storeURL: URL? = nil) {
         self.provider = provider
@@ -227,29 +233,61 @@ actor LyricsService {
         return try LyricsParser.parse(entry.text, format: entry.format, duration: duration, estimate: estimate)
     }
 
-    func lookup(title: String, artist: String, album: String, duration: Double, estimate: Bool = true) async throws -> LyricDocument? {
+    func lookup(title: String, artist: String, album: String, duration: Double,
+                estimate: Bool = true, retryMissing: Bool = false) async throws -> LyricDocument? {
         let query = RecordingQuery(title: title, artist: artist, album: album, duration: duration)
-        let key = query.cacheKey
-        let now = Date()
-        if let hit = memory[key], hit.expiry > now { return try hit.record.document(duration: duration, estimate: estimate) }
-        if store?.isMissing(key, now: now) == true { return nil }
-        let record: RemoteLyricsRecord?
-        if let task = pending[key] {
-            record = try await task.value.record
-        } else {
-            let task = Task { try await provider.fetch(query) }
-            pending[key] = task
-            defer { pending[key] = nil }
-            let result = try await task.value
-            record = result.record
-            if result.cacheable {
-                if let record {
-                    if memory.count >= 24, let oldest = memory.min(by: { $0.value.expiry < $1.value.expiry })?.key { memory.removeValue(forKey: oldest) }
-                    memory[key] = (record, now.addingTimeInterval(3600))
-                } else { store?.recordMissing(key, now: now) }
-            }
-        }
+        return try await lookupRecord(query, retryMissing: retryMissing)?.document(duration: duration, estimate: estimate)
+    }
+
+    func lookupRecord(_ query: RecordingQuery, retryMissing: Bool) async throws -> RemoteLyricsRecord? {
         try Task.checkCancellation()
-        return try record?.document(duration: duration, estimate: estimate)
+        let key = query.cacheKey
+        let reader = UUID()
+        let task: Task<RemoteLyricsRecord?, Error>
+        if let existing = pending[key] {
+            task = existing.task
+            pending[key]?.readers.insert(reader)
+        } else {
+            if !retryMissing {
+                let now = Date()
+                if let hit = memory[key], hit.expiry > now { return hit.record }
+                if store?.isMissing(key, now: now) == true { return nil }
+            }
+            task = Task { try await fetchRecord(query, key: key) }
+            pending[key] = PendingRequest(task: task, readers: [reader])
+        }
+
+        defer { release(reader, from: key) }
+        return try await withTaskCancellationHandler {
+            let result = try await task.value
+            try Task.checkCancellation()
+            return result
+        } onCancel: {
+            Task { await self.release(reader, from: key) }
+        }
+    }
+
+    private func fetchRecord(_ query: RecordingQuery, key: String) async throws -> RemoteLyricsRecord? {
+        try Task.checkCancellation()
+        let response = try await provider.fetch(query)
+        try Task.checkCancellation()
+        memory.removeValue(forKey: key)
+        if response.cacheable, response.record == nil {
+            store?.recordMissing(key, now: Date())
+        } else {
+            store?.forgetMissing(key)
+        }
+        if response.cacheable, let record = response.record {
+            if memory.count >= 24, let oldest = memory.min(by: { $0.value.expiry < $1.value.expiry })?.key {
+                memory.removeValue(forKey: oldest)
+            }
+            memory[key] = (record, Date().addingTimeInterval(3600))
+        }
+        return response.record
+    }
+
+    private func release(_ reader: UUID, from key: String) {
+        guard pending[key]?.readers.remove(reader) != nil, pending[key]?.readers.isEmpty == true else { return }
+        pending.removeValue(forKey: key)?.task.cancel()
     }
 }

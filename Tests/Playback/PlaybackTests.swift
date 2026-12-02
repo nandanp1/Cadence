@@ -138,41 +138,6 @@ final class PlaybackTests: XCTestCase {
         XCTAssertEqual(events.state.withLock { $0.commands }, [.toggle,.seek(126.43),.next,.previous,.repeatPlayback(true)])
     }
 
-    func testStudioSpotifySelectionShowsPlayingTrackAndRestoresDemoScore() async throws {
-        let name = "cadence.playback.tests." + UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName:name))
-        defer { defaults.removePersistentDomain(forName:name) }
-        let events = FixtureSpotifyEvents()
-        events.state.withLock {
-            $0.trackID = "spotify:track:ABCDEFGHIJKLMNOPQRSTUV"
-            $0.artwork = nil
-        }
-        let playback = PlaybackController(defaults:defaults,startDemo:true,spotifyProvider:{
-            SpotifyDesktopProvider(events:events,runningPID:{ 42 })
-        })
-        let model = StudioModel(defaults:defaults,playbackController:playback)
-        await eventually("Demo should load its bundled score") { !model.document.words.isEmpty }
-        model.choose(.spotify)
-        await eventually("Spotify should show the playing track") {
-            playback.source == .spotify && playback.track.title == "Original signal" && playback.isPlaying
-                && playback.position() >= 30.375 && model.document.lines.isEmpty
-        }
-        XCTAssertEqual(playback.track.spotifyWebURL?.absoluteString, "https://open.spotify.com/track/ABCDEFGHIJKLMNOPQRSTUV")
-        XCTAssertTrue(playback.canControlTransport)
-        XCTAssertFalse(model.canPresentVisualization)
-        let position = playback.position()
-        try await Task.sleep(for:.milliseconds(35))
-        XCTAssertGreaterThan(playback.position(), position)
-        model.present(immersive:false)
-        XCTAssertTrue(model.panels.isEmpty)
-        XCTAssertFalse(model.galleryDemoDocument.words.isEmpty)
-        model.choose(.demo)
-        await eventually("Switching back to the demo should restore the authored score") {
-            model.canPresentVisualization && playback.source == .demo && model.document.quality == .word && !model.document.words.isEmpty
-        }
-        playback.toggle()
-    }
-
     func testSpotifyDeniedOrClosedCannotDispatchCommands() async throws {
         let events = FixtureSpotifyEvents()
         events.state.withLock { $0.authorizationError = -1743 }
@@ -213,10 +178,12 @@ final class PlaybackTests: XCTestCase {
     }
 }
 
-private struct FixtureSpotifyEvents: SpotifyEventTransport {
+struct FixtureSpotifyEvents: SpotifyEventTransport {
     struct State {
         var playing = true
         var trackID = "spotify:track:fixture"
+        var title = "Original signal"
+        var artist = "Cadence Studio"
         var position = 30.375
         var authCount = 0
         var authorizationError: Int?
@@ -240,8 +207,8 @@ private struct FixtureSpotifyEvents: SpotifyEventTransport {
         switch property {
         case .state: return .init(enumCode:snapshot.playing ? 0x6B505350 : 0x6B505370)
         case .trackID: return .init(string:snapshot.trackID)
-        case .title: return .init(string:"Original signal")
-        case .artist: return .init(string:"Cadence Studio")
+        case .title: return .init(string:snapshot.title)
+        case .artist: return .init(string:snapshot.artist)
         case .album: return .init(string:"Session")
         case .duration: return .init(int32:126430)
         case .artwork: return snapshot.artwork.map(NSAppleEventDescriptor.init(string:)) ?? .null()
@@ -251,6 +218,14 @@ private struct FixtureSpotifyEvents: SpotifyEventTransport {
         }
     }
     func perform(_ command: SpotifyTransportCommand, pid: pid_t) throws {
-        state.withLock { $0.commands.append(command) }
+        state.withLock { state in
+            state.commands.append(command)
+            switch command {
+            case .toggle: state.playing.toggle()
+            case .pause: state.playing = false
+            case .seek(let seconds): state.position = seconds
+            default: break
+            }
+        }
     }
 }

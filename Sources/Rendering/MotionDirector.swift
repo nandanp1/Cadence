@@ -75,19 +75,21 @@ struct MessagePhrase {
 struct ScorePlan {
     let words: [LyricWord]
     let motifs: [LyricMotif]
+    let lineMotifs: [LyricMotif]
     let wordLine: [Int]
     let messages: [MessagePhrase]
     let sections: [MotionStyle]
     init(_ doc: LyricDocument) {
         words = doc.words
         motifs = words.map { LyricMotif.classify($0.text) }
+        lineMotifs = doc.lines.map { LyricMotif.classify($0.text) }
         wordLine = doc.wordLineIndices
         var conversation = [MessagePhrase]()
         for (index, phrase) in doc.lines.enumerated() {
             let lyric = phrase.text.trimmingCharacters(in: .whitespacesAndNewlines)
             let last = conversation.last
             let question = lyric.contains("?")
-            let motif = LyricMotif.classify(lyric)
+            let motif = lineMotifs[index]
             let continues = last.map {
                 !$0.text.hasSuffix("?") && !$0.text.hasSuffix("!") && !$0.text.hasSuffix(".")
                     && !question && phrase.start - $0.end < 0.35 && $0.text.count + lyric.count < 66

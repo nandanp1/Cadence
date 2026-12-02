@@ -24,6 +24,68 @@ struct ReelPose: Equatable {
 }
 
 extension StagePainter {
+    /// A line timestamp moves one complete phrase through the lens. Words within it
+    /// share the same entrance and highlight, including phrases that wrap onto several rows.
+    func lineLens(_ index: Int, illustrations: Bool) {
+        let lines = scene.document.lines
+        let line = lines[index]
+        let duration = max(0.025, line.end - line.start)
+        let previous = index > 0 && abs(line.start - lines[index - 1].end) < 0.18
+        let next = index + 1 < lines.count && abs(lines[index + 1].start - line.end) < 0.18
+        let seconds = max(0, time - line.start)
+        let sweep = min(duration * 0.32, 0.30 / max(0.45, o.speed))
+        let enter = ease(seconds / sweep)
+        let exit = next ? ease((time - lines[index + 1].start + sweep) / sweep) : 0
+        let roll = motion == 0 ? 0 : (previous ? 0.52 : 0.12) * (1 - enter) - 0.48 * exit
+        let glide = (1 - cos(unit(seconds / duration) * 2 * .pi)) * 0.5 * motion
+        let viewWidth = w / globalScale
+        let viewHeight = h / globalScale
+        let wrap = min(19, max(11, Int((viewWidth / viewHeight * 8).rounded())))
+        guard let centerStamp = gpu.type.stamp(line.text, family: o.fontFamily, weight: o.weight,
+                                               spacing: o.spacing, wrapWidth: wrap) else { return }
+        let centerHeight = min(105 * centerStamp.height, viewWidth * 0.77 * centerStamp.height / centerStamp.width,
+                               viewHeight * 0.32)
+        let radius = min(viewHeight * 0.34, viewWidth * 0.235)
+
+        func paint(_ slot: Int, active isActive: Bool) {
+            let q = Double(slot - index) + roll
+            let center = exp(-q * q * 2.3)
+            let alpha = isActive ? 1 : (0.24 + 0.46 * center) * (1 - ease((abs(q) - 0.92) / 0.57))
+            guard alpha > 0.01,
+                  let stamp = isActive ? centerStamp : gpu.type.stamp(lines[slot].text, family: o.fontFamily, weight: o.weight,
+                                                                     spacing: o.spacing, wrapWidth: wrap) else { return }
+            let motif = plan.lineMotifs[slot]
+            let icon = isActive && illustrations && motif != .none && o.icons > 0 &&
+                (o.icons >= 0.7 || Double((slot * 37) % 100) / 100 < o.icons)
+            let size = min(105, viewWidth * (icon ? 0.70 : 0.77) / stamp.width, viewHeight * 0.32 / stamp.height)
+            let zoom = (0.64 + 0.36 * center) * (1 + 0.020 * glide * o.camera)
+            let width = stamp.width * size * zoom
+            let height = stamp.height * size * zoom * (0.70 + 0.30 * center)
+            let iconSize = min(62, max(30, height * 0.53))
+            let x = (icon ? -0.55 * iconSize : 0) + Double(slot % 2 == 0 ? -1 : 1) * (1 - center) * 30
+            let clearance = (centerHeight * 0.64 + height * 0.58 + 10) / sin(1.08)
+            let y = sin(q * 1.08) * (isActive ? radius : max(radius, clearance))
+            let rotation = -0.028 + 0.035 * tanh(q) * o.perspective
+            let lens = o.distortion * (0.22 + 0.39 * center + 0.065 * glide)
+            if isActive {
+                let pad = min(27, size * 0.30)
+                rect(x, y, width + pad * 1.6, height * (1 + lens * 0.20) + pad, accent,
+                     radius: 1, rotation: rotation - 0.008, slant: -0.09)
+            }
+            mark(x, y, width, height, color: opacity(isActive ? active : ink, alpha), kind: 0,
+                 rotation: rotation, lens: lens, arch: -0.13 * q * o.perspective,
+                 slant: q * 0.13 * o.perspective, blur: abs(roll) * motion * o.blur * 0.035,
+                 texture: stamp.texture)
+            if icon {
+                motifIcon(motif, x: x + width * 0.5 + iconSize * 0.82, y: y - height * 0.12,
+                          size: iconSize, color: ink, phase: time * motion)
+            }
+        }
+        if previous { paint(index - 1, active: false) }
+        if next { paint(index + 1, active: false) }
+        paint(index, active: true)
+    }
+
     private func onstage(index: Int, token: Int, q: Double) -> Double {
         let coverage = 1-ease((abs(q)-1.02)/0.93)
         return index == token ? max(0.68,coverage) : coverage

@@ -32,7 +32,7 @@ struct StudioView: View {
             Button { model.present(immersive: false) } label: { Label("Apply to display", systemImage:"display") }.buttonStyle(CapsuleAction(primary:true))
                 .disabled(!model.canPresentVisualization)
                 .opacity(model.canPresentVisualization ? 1 : 0.48)
-                .help(model.canPresentVisualization ? "Apply this style to the selected display" : "Choose local audio or the demo to present animated lyrics")
+                .help(model.canPresentVisualization ? "Apply this style to the selected display" : "Play a song in the selected music source")
         }.padding(.horizontal, 24).frame(height: 59)
     }
     var workspace: some View {
@@ -76,14 +76,6 @@ struct StudioView: View {
 struct StageView: View {
     @ObservedObject var model: StudioModel
     var body: some View {
-        if model.playback.source == .spotify && !model.canPresentVisualization {
-            SpotifyStage(model: model)
-        } else {
-            liveStage
-        }
-    }
-
-    private var liveStage: some View {
         ZStack {
             Color.black
             CadenceSurface(scene: RenderScene(document: model.document, style: model.prefs.style), options: model.resolved(model.prefs.options), animated: model.playback.isPlaying, energy: { model.playback.analysis?.pulse(at:$0) ?? 0 }, position: { model.playhead() })
@@ -91,11 +83,7 @@ struct StageView: View {
             if StageGPU.shared == nil {
                 Label("The Metal renderer could not initialize on this display.", systemImage:"display.trianglebadge.exclamationmark").foregroundStyle(Color.amber)
             } else if model.document.lines.isEmpty && !model.prefs.options.lightingOnly {
-                VStack(spacing: 10) {
-                    Image(systemName:"waveform").font(.title2).foregroundStyle(Color.amber)
-                    Text(model.document.quality == .instrumental ? "Instrumental" : model.lyricStatus).font(.headline)
-                    if model.playback.source == .local || model.playback.track.url != nil { Button("Import lyrics…") { model.importLyrics() }.buttonStyle(CapsuleAction()) }
-                }
+                ScoreEmptyState(model: model)
             }
             VStack {
                 HStack(alignment:.top) {
@@ -105,10 +93,18 @@ struct StageView: View {
                     }.foregroundStyle(.white.opacity(0.7)).padding(.vertical,6).padding(.horizontal,8).background(.black.opacity(0.6),in:Capsule())
                     Spacer()
                     ToolButton(icon:"arrow.up.left.and.arrow.down.right", label:"Present immersive visualization") { model.present(immersive:true) }.background(.black.opacity(0.6),in:Circle())
+                        .disabled(!model.canPresentVisualization)
                 }
                 Spacer()
                 HStack {
                     Button { model.sheet = .score } label: { HStack(spacing:5) { Image(systemName:"scope"); Text(model.document.lines.isEmpty && model.document.quality != .instrumental ? "NO LYRIC SCORE" : model.document.quality.label.uppercased()) } }.buttonStyle(.plain).disabled(model.document.lines.isEmpty).help("Read lyric score").font(.system(size:8,weight:.medium,design:.monospaced)).tracking(0.65).foregroundStyle(.white.opacity(0.65)).padding(5).background(.black.opacity(0.6),in:Capsule())
+                    if !model.document.lines.isEmpty, model.document.quality == .plain || model.document.quality == .line {
+                        Button("Estimate word timing") {
+                            model.playback.setAllowsEstimatedTiming(true)
+                            model.refreshLyrics()
+                        }.buttonStyle(.plain).font(.caption).foregroundStyle(Color.amber)
+                        .help("Estimate when each word is sung. An imported word-timed score supplies exact word cues.")
+                    }
                     Spacer()
                     Button { model.inspector.toggle() } label: { Label("Customize",systemImage:"slider.horizontal.3") }.buttonStyle(CapsuleAction()).popover(isPresented:$model.inspector, arrowEdge:.trailing) { Inspector(model:model) }
                 }
@@ -117,76 +113,46 @@ struct StageView: View {
     }
 }
 
-private struct SpotifyStage: View {
+private struct ScoreEmptyState: View {
     @ObservedObject var model: StudioModel
-    private var track: PlaybackTrack { model.playback.track }
-    private var hasTrack: Bool { track.id != PlaybackTrack.empty(.spotify).id }
-    private static let appIcon: NSImage? = {
-        let workspace = NSWorkspace.shared
-        return workspace.urlForApplication(withBundleIdentifier: "com.spotify.client").map { workspace.icon(forFile: $0.path) }
-    }()
 
     var body: some View {
-        ZStack {
-            LinearGradient(colors: [Color(red:0.075, green:0.084, blue:0.078), .black], startPoint:.topLeading, endPoint:.bottomTrailing)
-            HStack(spacing: 24) {
-                if hasTrack, let image = model.playback.artwork {
-                    SpotifyCoverArt(image: image, destination: track.spotifyWebURL, size: 128)
-                }
-                details
-            }.padding(.horizontal, 24)
-        }
-    }
-
-    private var sourceLabel: String {
-        guard hasTrack else { return "Spotify Desktop" }
-        return model.playback.isPlaying ? "Playing on Spotify" : "Paused on Spotify"
-    }
-
-    private var details: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 7) {
-                if let icon = Self.appIcon {
-                    Image(nsImage: icon).resizable().frame(width: 19, height: 19).accessibilityHidden(true)
-                }
-                SectionLabel(sourceLabel)
-            }
-            if hasTrack {
-                VStack(alignment: .leading, spacing: 3) {
-                    if let destination = track.spotifyWebURL {
-                        Link(destination: destination) { trackTitle }.buttonStyle(.plain).help("Open this track on Spotify")
-                    } else {
-                        trackTitle
-                    }
-                    Text([track.artist, track.album].filter { !$0.isEmpty }.joined(separator:"  ·  "))
-                        .font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
-                }
-                Text("Spotify streams support Now Playing here. Select Lyrics in Spotify’s playback bar to follow along, or open a local recording for Cadence’s animated styles.")
-                    .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
-                if !model.playback.canControlTransport && !model.playback.diagnostic.isEmpty {
-                    Text(model.playback.diagnostic).font(.caption).foregroundStyle(.secondary)
-                }
-            } else {
-                Text("Connect to Spotify").font(.system(size: 26, weight:.semibold)).tracking(-0.8)
-                Text(model.playback.diagnostic.isEmpty ? "Checking the desktop player…" : model.playback.diagnostic)
-                    .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
+        VStack(spacing: 10) {
+            if model.isLoadingLyrics { ProgressView().controlSize(.small) }
+            else { Image(systemName: "waveform").font(.title2).foregroundStyle(Color.amber) }
+            Text(title).font(.headline)
+            if let detail {
+                Text(detail).font(.callout).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 8) {
-                if !hasTrack || !model.playback.canControlTransport {
-                    Button { model.choose(.spotify) } label: { Label(hasTrack ? "Connect controls" : "Reconnect", systemImage:"arrow.clockwise") }
-                        .buttonStyle(CapsuleAction())
+                if model.canImportLyrics {
+                    Button("Import lyrics…") { model.importLyrics() }.buttonStyle(CapsuleAction())
                 }
-                Button { model.choose(.local) } label: { Label("Open local audio…", systemImage:"folder") }
-                    .buttonStyle(CapsuleAction(primary:hasTrack))
-                Button("Try the demo") { model.choose(.demo) }.buttonStyle(CapsuleAction())
+                if model.canLookUpLyrics, !model.isLoadingLyrics, model.document.quality != .instrumental {
+                    Button("Look up on LRCLIB") { model.refreshLyrics(remote: true) }
+                        .buttonStyle(CapsuleAction()).help("Send this recording’s title, artist, album and duration to LRCLIB")
+                }
+                if model.playback.source == .spotify, !model.playback.canControlTransport {
+                    Button("Reconnect Spotify") { model.choose(.spotify) }.buttonStyle(CapsuleAction())
+                }
             }
-        }
-        .font(.system(size:12)).frame(maxWidth:480, alignment:.leading)
+        }.frame(maxWidth: 430).padding(.horizontal, 24)
     }
 
-    private var trackTitle: some View {
-        Text(track.title).font(.system(size:30, weight:.semibold)).tracking(-1.0).lineLimit(2)
-            .multilineTextAlignment(.leading).foregroundStyle(.white)
+    private var title: String {
+        if model.document.quality == .instrumental { return "Instrumental" }
+        if model.playback.source == .spotify && !model.playback.canControlTransport { return "Waiting for Spotify Desktop" }
+        return model.lyricStatus
+    }
+
+    private var detail: String? {
+        if !model.lyricError.isEmpty { return model.lyricError }
+        if model.playback.source == .spotify && !model.playback.canControlTransport { return model.playback.diagnostic }
+        if model.canImportLyrics, !model.isLoadingLyrics, model.document.quality != .instrumental {
+            return "Import a timed lyric file to follow this recording each time it plays."
+        }
+        return nil
     }
 }
 
@@ -221,9 +187,11 @@ struct Transport: View {
                 CoverArt(image:model.playback.artwork).frame(width:34,height:34)
             }
             VStack(alignment:.leading,spacing:3) {
-                Text(model.playback.track.title.isEmpty ? "No track" : model.playback.track.title).font(.system(size:12,weight:.semibold))
+                if model.playback.source == .spotify, let url = model.playback.track.spotifyWebURL {
+                    Link(destination: url) { Text(model.playback.track.title) }.buttonStyle(.plain).help("Open this track on Spotify")
+                } else { Text(model.playback.track.title.isEmpty ? "No track" : model.playback.track.title) }
                 Text(model.playback.track.artist).font(.system(size:10)).foregroundStyle(.secondary)
-            }.lineLimit(1).frame(minWidth:86,alignment:.leading)
+            }.font(.system(size:12,weight:.semibold)).lineLimit(1).frame(minWidth:86,alignment:.leading)
             Divider().frame(height:23)
             HStack(spacing:2) {
                 ToolButton(icon:"backward.end.fill",label:"Previous track") { model.playback.previousTrack() }

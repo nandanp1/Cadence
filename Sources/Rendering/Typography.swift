@@ -51,14 +51,15 @@ final class Typography {
         cache.countLimit = 700
     }
 
-    func stamp(_ content: String, family: String, weight: Double, spacing: Double) -> WordStamp? {
+    func stamp(_ content: String, family: String, weight: Double, spacing: Double, wrapWidth: Int? = nil) -> WordStamp? {
         guard !content.isEmpty else { return nil }
         // A malformed multi-megabyte lyric must not allocate a similarly enormous bitmap.
-        let text = content.count > 160 ? String(content.prefix(159)) + "…" : content
+        let limit = wrapWidth == nil ? 160 : 2048
+        let text = content.utf8.count > limit && content.count > limit ? String(content.prefix(limit-1)) + "…" : content
         let weightStep = Int((unit(weight) * 32).rounded())
         let tracking = Int((max(-1, min(3, spacing)) * 20).rounded())
         let fontKey = "\(family):\(weightStep)"
-        let key = "\(fontKey):\(tracking):\(text)" as NSString
+        let key = "\(fontKey):\(tracking):\(wrapWidth ?? 0):\(text)" as NSString
         if let hit = cache.object(forKey: key) { return hit }
         let font: NSFont
         if let hit = fonts[fontKey] { font = hit } else {
@@ -79,12 +80,37 @@ final class Typography {
             .font: font, .foregroundColor: NSColor.white,
             .kern: (CGFloat(tracking) / 20 - 0.22) * pixels * 0.055
         ]
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
+        let attributed = NSAttributedString(string: text, attributes: attributes)
+        let line = CTLineCreateWithAttributedString(attributed)
         let advance = CTLineGetTypographicBounds(line, nil, nil, nil)
-        let ink = CTLineGetImageBounds(line, nil).integral
+        var rows: [(line: CTLine, origin: CGPoint)] = [(line, .zero)]
+        var ink = CTLineGetImageBounds(line, nil).integral
+        if let wrapWidth, advance > Double(wrapWidth) * pixels {
+            let maxWidth = Double(wrapWidth) * pixels
+            let rowCount = ceil(advance / maxWidth)
+            let target = min(maxWidth, advance / rowCount + 0.85 * pixels)
+            let typesetter = CTTypesetterCreateWithAttributedString(attributed)
+            let leading = max(pixels, font.ascender - font.descender)
+            rows.removeAll(keepingCapacity: true)
+            ink = .null
+            var index = 0
+            while index < attributed.length {
+                let length = CTTypesetterSuggestLineBreak(typesetter, index, target)
+                guard length > 0 else { break }
+                let row = CTTypesetterCreateLine(typesetter, CFRange(location: index, length: length))
+                let bounds = CTLineGetImageBounds(row, nil)
+                if !bounds.isEmpty {
+                    let origin = CGPoint(x: -bounds.midX, y: -CGFloat(rows.count) * leading)
+                    ink = ink.union(bounds.offsetBy(dx: origin.x, dy: origin.y))
+                    rows.append((row, origin))
+                }
+                index += length
+            }
+            ink = ink.integral
+        }
         guard ink.width.isFinite, !ink.isEmpty else { return nil }
         let padding: CGFloat = 5
-        let ratio = min(1, 4032 / (ink.width + padding * 2))
+        let ratio = min(1, 4032 / (max(ink.width, ink.height) + padding * 2))
         let width = max(2, Int(ceil((ink.width + padding * 2) * ratio)))
         let height = max(2, Int(ceil((ink.height + padding * 2) * ratio)))
         guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
@@ -92,8 +118,10 @@ final class Typography {
         context.setShouldAntialias(true)
         context.setShouldSmoothFonts(false)
         context.scaleBy(x: ratio, y: ratio)
-        context.textPosition = CGPoint(x: padding - ink.minX, y: padding - ink.minY)
-        CTLineDraw(line, context)
+        for row in rows {
+            context.textPosition = CGPoint(x: row.origin.x + padding - ink.minX, y: row.origin.y + padding - ink.minY)
+            CTLineDraw(row.line, context)
+        }
         let info = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: width, height: height, mipmapped: false)
         info.usage = .shaderRead
         guard let texture = device.makeTexture(descriptor: info), let data = context.data else { return nil }

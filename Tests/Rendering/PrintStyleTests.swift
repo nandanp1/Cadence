@@ -46,6 +46,39 @@ final class PrintStyleTests: XCTestCase {
     }
 
     @MainActor
+    func testWholeLineFisheyeRendersSustainedCuesAndRespectsGaps() throws {
+        let document = try LyricsParser.parse("""
+            [00:01.00]Take the long road all the way home tonight
+            [00:06.00]
+            [00:10.00]Come back to the morning
+            """, format: "lrc", duration: 15, estimate: false)
+        XCTAssertEqual(document.quality, .line)
+        XCTAssertTrue(document.words.isEmpty)
+        let probe = try MetalFrameProbe(gpu: XCTUnwrap(StageGPU.shared))
+        var options = StudioOptions()
+        options.backgroundOpacity = 0
+        options.edgeEnabled = false
+        options.icons = 1
+        func frame(_ style: MotionStyle, _ time: Double) throws -> [UInt8] {
+            try probe.frame(RenderScene(document: document, style: style), options: options, time: time)
+        }
+        let illustrated = try frame(.fisheyeVisual, 2.25)
+        let unillustrated = try frame(.fisheye, 2.25)
+        XCTAssertGreaterThan(stride(from: 3, to: illustrated.count, by: 4).filter { illustrated[$0] > 45 }.count, 15)
+        XCTAssertFalse(illustrated == unillustrated)
+        for style in [MotionStyle.fisheyeVisual, .fisheye] {
+            let first = try frame(style, 2.25)
+            XCTAssertFalse(try frame(style, 4.3) == first)
+            XCTAssertTrue(try frame(style, 8).allSatisfy { $0 == 0 })
+            XCTAssertTrue(try frame(style, 2.25) == first)
+            options.reducedMotion = true
+            let still = try frame(style, 2.25)
+            XCTAssertTrue(try frame(style, 4.3) == still)
+            options.reducedMotion = false
+        }
+    }
+
+    @MainActor
     func testProductionShaderDrawsAndReconstructsEveryStyle() throws {
         let gpu = try XCTUnwrap(StageGPU.shared)
         let first = LyricWord(text: "Call",start:0,end:0.7)
@@ -54,27 +87,9 @@ final class PrintStyleTests: XCTestCase {
         var options = StudioOptions()
         options.backgroundOpacity = 0
         options.edgeEnabled = false
-        let width = 320, height = 181
-        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm, width:width,height:height,mipmapped:false)
-        descriptor.usage = [.renderTarget]
-        descriptor.storageMode = .shared
-        let texture = try XCTUnwrap(gpu.device.makeTexture(descriptor:descriptor))
+        let probe = try MetalFrameProbe(gpu: gpu)
         func frame(_ style: MotionStyle, at time: Double) throws -> [UInt8] {
-            let pass = MTLRenderPassDescriptor()
-            pass.colorAttachments[0].texture = texture
-            pass.colorAttachments[0].loadAction = .clear
-            pass.colorAttachments[0].storeAction = .store
-            let commands = try XCTUnwrap(gpu.queue.makeCommandBuffer())
-            let encoder = try XCTUnwrap(commands.makeRenderCommandEncoder(descriptor:pass))
-            gpu.draw(encoder:encoder,size:CGSize(width:width,height:height),
-                     scene:RenderScene(document:doc,style:style),options:options,time:time)
-            encoder.endEncoding()
-            commands.commit()
-            commands.waitUntilCompleted()
-            XCTAssertNil(commands.error)
-            var pixels = [UInt8](repeating:0,count:width*height*4)
-            texture.getBytes(&pixels, bytesPerRow:width*4, from:MTLRegionMake2D(0,0,width,height),mipmapLevel:0)
-            return pixels
+            try probe.frame(RenderScene(document: doc, style: style), options: options, time: time)
         }
         var premium = Set<Data>()
         for style in MotionStyle.allCases {
@@ -88,5 +103,41 @@ final class PrintStyleTests: XCTestCase {
             XCTAssertTrue(actual == (try frame(style,at:1.07)), "Seeking changed the composition of \(style.rawValue)")
         }
         XCTAssertEqual(premium.count,8)
+    }
+}
+
+/// Reads the production Metal render pass back from a small offscreen surface.
+@MainActor
+struct MetalFrameProbe {
+    private let gpu: StageGPU
+    private let texture: MTLTexture
+
+    init(gpu: StageGPU) throws {
+        self.gpu = gpu
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .bgra8Unorm, width: 320, height: 181, mipmapped: false)
+        descriptor.usage = [.renderTarget]
+        descriptor.storageMode = .shared
+        texture = try XCTUnwrap(gpu.device.makeTexture(descriptor: descriptor))
+    }
+
+    func frame(_ scene: RenderScene, options: StudioOptions, time: Double) throws -> [UInt8] {
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = texture
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .store
+        let commands = try XCTUnwrap(gpu.queue.makeCommandBuffer())
+        let encoder = try XCTUnwrap(commands.makeRenderCommandEncoder(descriptor: pass))
+        let width = texture.width, height = texture.height
+        gpu.draw(encoder: encoder, size: CGSize(width: width, height: height),
+                 scene: scene, options: options, time: time)
+        encoder.endEncoding()
+        commands.commit()
+        commands.waitUntilCompleted()
+        XCTAssertNil(commands.error)
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        texture.getBytes(&pixels, bytesPerRow: width * 4,
+                         from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+        return pixels
     }
 }

@@ -88,6 +88,14 @@ struct RendererQA {
         guard rig.bytes()==seek else { throw CheckError.invalidFrame("Seek reconstruction") }
         try rig.render(.conversation,12.12)
         try rig.save(out.appendingPathComponent("conversation.png"))
+        let lineScore = LyricDocument(lines: [
+            LyricLine(text: "Coming home", start: 0, end: 3, words: []),
+            LyricLine(text: "The last train carries all our voices home", start: 3, end: 8, words: []),
+            LyricLine(text: "In the half-light we start again", start: 8, end: 11, words: [])
+        ], quality: .line)
+        let lineRig = try Rig(gpu, lineScore, 1000, 500)
+        try lineRig.render(.fisheyeVisual, 4.3)
+        try lineRig.save(out.appendingPathComponent("fisheye-lines.png"))
         for n in 0..<15 {
             try rig.render(.fisheyeVisual,2.83+Double(n)/45)
             try rig.save(scratch.appendingPathComponent(String(format:"roll-%02d.png",n)))
