@@ -8,7 +8,7 @@ Cadence turns a timed lyric score into a native Mac motion graphic. Its Fisheye 
 
 Turn on sound to hear the title refrain as it plays through Fisheye Visual. The clip starts at **0:50.430** in the *Views* album version, and the red highlight follows the eight word cues. [Full track on Spotify](https://open.spotify.com/track/06Tan5mYzzKmbkP8WwHq4y) · [Timing source](https://lrclib.net/api/get/22631)
 
-https://github.com/user-attachments/assets/c2265cd2-d2d2-4b79-a76a-a11d72c1877b
+https://github.com/user-attachments/assets/ee89c23a-da9e-4bd1-9664-0d1cb2202137
 
 The two *After Hours* clips below include audio. Turn on sound to hear how each style follows the same original recording.
 
