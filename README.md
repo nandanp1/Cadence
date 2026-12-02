@@ -18,13 +18,13 @@ https://github.com/user-attachments/assets/ee89c23a-da9e-4bd1-9664-0d1cb2202137
 
 At **0:28.100**, typing dots anticipate a question. The reply arrives in a blue bubble as its words are sung.
 
-[Watch Native Conversation with sound (MP4)](QA/Examples/controlla-native-conversation.mp4)
+https://github.com/user-attachments/assets/4b5181cc-f342-4bcd-baf8-8404a3e5380b
 
 #### Fisheye · later verse
 
 At **2:19.470**, a quick run of words gives way to a held note. Plain Fisheye carries the passage entirely through type.
 
-[Watch Fisheye with sound (MP4)](QA/Examples/controlla-fisheye-verse.mp4)
+https://github.com/user-attachments/assets/14bbbc3f-8f3b-40e5-96dd-c18fa4aa91e9
 
 ### After Hours
 
