@@ -2,9 +2,16 @@
 
 Cadence turns a timed lyric score into a native Mac motion graphic. Its Fisheye Visual style rolls type around a curved lens and stamps the sung word onto a colored strip. Native Conversation builds a thread of expanding messages, illustrated route maps and media cards from the same score.
 
-![Cadence running its original After Hours score](QA/studio.png)
+## Watch Cadence
 
-[Watch the studio recording with audio](QA/studio-demo.mp4) · [See the conversation renderer](QA/conversation.png) · [Download the Apple Silicon build](https://github.com/nandanp1/Cadence/releases/latest)
+Both clips use the original *After Hours* recording and its authored word timestamps. The previews loop silently here. Open either MP4 to hear the words land against the music.
+
+| Fisheye Visual | Native Conversation |
+| --- | --- |
+| [![Lyrics roll around the lens as a red strip catches the active word](QA/Examples/fisheye-visual.gif)](QA/Examples/fisheye-visual.mp4) | [![A conversation builds word by word around an illustrated station map](QA/Examples/native-conversation.gif)](QA/Examples/native-conversation.mp4) |
+| [Watch Fisheye Visual with audio (MP4)](QA/Examples/fisheye-visual.mp4) | [Watch Native Conversation with audio (MP4)](QA/Examples/native-conversation.mp4) |
+
+[Watch the Mac studio switch between styles (MP4)](QA/studio-demo.mp4) · [Download Cadence for Apple Silicon](https://github.com/nandanp1/Cadence/releases/latest)
 
 ## Run Cadence
 
