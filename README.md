@@ -6,19 +6,37 @@ Cadence turns a timed lyric score into a native Mac motion graphic. Its Fisheye 
 
 ### Drake · Controlla
 
-Turn on sound to hear the title refrain as it plays through Fisheye Visual. The clip starts at **0:50.430** in the *Views* album version, and the red highlight follows the eight word cues. [Full track on Spotify](https://open.spotify.com/track/06Tan5mYzzKmbkP8WwHq4y) · [Timing source](https://lrclib.net/api/get/22631)
+Turn on sound to hear three passages from the *Views* album recording. Each clip follows the word timestamps for its own passage. [Full track on Spotify](https://open.spotify.com/track/06Tan5mYzzKmbkP8WwHq4y) · [Timing source](https://lrclib.net/api/get/22631)
+
+#### Fisheye Visual · title refrain
+
+At **0:50.430**, the red highlight catches each repetition as it rolls into view.
 
 https://github.com/user-attachments/assets/ee89c23a-da9e-4bd1-9664-0d1cb2202137
 
-The two *After Hours* clips below include audio. Turn on sound to hear how each style follows the same original recording.
+#### Native Conversation · opening verse
 
-### Fisheye Visual
+At **0:28.100**, typing dots anticipate a question. The reply arrives in a blue bubble as its words are sung.
+
+[Watch Native Conversation with sound (MP4)](QA/Examples/controlla-native-conversation.mp4)
+
+#### Fisheye · later verse
+
+At **2:19.470**, a quick run of words gives way to a held note. Plain Fisheye carries the passage entirely through type.
+
+[Watch Fisheye with sound (MP4)](QA/Examples/controlla-fisheye-verse.mp4)
+
+### After Hours
+
+These two clips use the original Cadence demo recording.
+
+#### Fisheye Visual
 
 As the refrain begins, the words roll around the lens and the red strip catches each one on its cue.
 
 https://github.com/user-attachments/assets/45950551-4950-49c9-a7b3-391932f61dd7
 
-### Native Conversation
+#### Native Conversation
 
 Watch the typing dots give way to a message, a station map and a call card as the lyrics unfold.
 
